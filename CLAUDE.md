@@ -24,7 +24,7 @@ These are not negotiable. Push back on any change that violates them.
 2. **No raw event storage.** The ingest worker aggregates events into counters and drops the raw event. Nothing individually identifying is ever written to durable storage.
 3. **We never sell data.** Not aggregated, not anonymized, not "for research."
 4. **90-day retention on aggregates**, by default, stated publicly.
-5. **One LLM call per client per day, maximum.** See "Cost discipline" below.
+5. **One LLM call per client per day, maximum.** See "Cost discipline" below — for the **daily digest**. The one exception is the paid texting add-on (below), which has its own per-client daily cap.
 
 The honest version of the privacy promise is: *"We hold no data about your visitors as people."* Not "we hold no data" — we obviously hold aggregates. Don't let marketing copy overstate this.
 
@@ -116,6 +116,20 @@ Framework choice is open — React or Angular, whichever. The dashboard is delib
 - Drop-off detection logic against a 14-day baseline — what's the anomaly threshold, and how do we avoid firing on low-traffic noise? (Small sites have very few sessions; naive percentage deltas will be useless.)
 - Weekly roll-up format for suppressed days.
 - Whether GA4 import is worth supporting for customers migrating in, or whether we start their history at zero.
+
+## Text your analyst (HuMun Plus add-on)
+
+Decided Dec 2026: clients on the **plus** plan can text questions to the HuMun number and get answers from their own Google Analytics 4 data. It is a paid add-on precisely because it breaks the one-call-a-day rule.
+
+- **Who gets the model:** only a known phone number, on `plus`, with GA connected, under today's cap. Everything else gets a free canned reply from `textqa/gate.ts` — no model call.
+- **Cap:** `text_qa_daily_cap` per client (default 10), counted in the client's local day, spent atomically. A failure on our side refunds the question.
+- **Model:** Haiku-class, max 4 rounds, ~400 output tokens, replies ≤ 320 chars (two SMS segments).
+- **Grounding:** the model can only read GA through `ga_report` — a fixed, read-only vocabulary in `connect/ga4.ts`. It never writes raw API calls, and every number it states must come from a report in that conversation.
+- **Google access:** one scope, `analytics.readonly`. Refresh tokens are AES-GCM encrypted at rest with `APP_SECRET`. Connect links are signed and expire.
+- **Webhook:** Twilio signatures are verified on every inbound text. We reply 200 at once and send the answer via the REST API, so a slow GA report never causes a Twilio retry (and a double bill).
+- **US texting needs A2P 10DLC registration** before real customers can text in — same as the digest SMS.
+
+Files: `clients/` (client records, plan, cap, `npm run client`), `connect/` (Google sign-in, GA4 reports, connect pages), `textqa/` (gate, answer loop, Twilio), `server/http.ts` (`npm run server`).
 
 ## Tone
 

@@ -185,3 +185,24 @@ rather than a sum of daily counts that double-counts everyone who returned.
 - Real delivery wiring (Resend + Twilio) — credentials, real sends
 - The cron scheduler — timing (daily 8am vs weekly Monday) is TBD
 - `.env` — only `.env.example` is committed
+
+## Text your analyst (Plus add-on)
+
+Clients on the plus plan can text a question ("how many people hit checkout yesterday?") and get an answer from their own Google Analytics.
+
+```bash
+npm run server                                   # Google sign-in + Twilio webhook, port 8787
+npm run client -- add --name "Joe's Bakery" --phone +18015551234 --plan plus
+npm run client -- list
+npm run client -- link --phone +18015551234      # fresh "connect Google Analytics" link
+```
+
+Setup, once:
+
+1. **Tunnel** (local only): `ngrok http 8787`, put the https address in `PUBLIC_BASE_URL`.
+2. **APP_SECRET**: 32+ random characters in `.env`. Keep it — it encrypts stored Google tokens.
+3. **Google Cloud**: create a project, enable the *Google Analytics Data API* and *Google Analytics Admin API*, set up the OAuth consent screen (scope `analytics.readonly`), and create an OAuth client ID of type *Web application* with redirect URI `<PUBLIC_BASE_URL>/oauth/google/callback`. Put the ID and secret in `.env`. While the app is in *Testing*, add each client's Google email as a test user.
+4. **Twilio**: on your number, set *A message comes in* to Webhook, `<PUBLIC_BASE_URL>/sms/inbound`, HTTP POST.
+5. Add a client, send them the connect link, then text the Twilio number from their phone.
+
+See `CLAUDE.md` -> "Text your analyst" for the rules this feature follows.

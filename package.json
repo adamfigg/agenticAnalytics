@@ -10,7 +10,9 @@
     "pipeline": "tsx src/backend/pipeline/run_daily.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "demo": "tsx src/backend/pipeline/demo_live.ts",
-    "test": "node --import tsx --test \"src/**/*.test.ts\""
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "server": "tsx src/backend/server/http.ts",
+    "client": "tsx src/backend/clients/manage.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.30.0",

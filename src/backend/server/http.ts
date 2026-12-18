@@ -1,0 +1,75 @@
+// A small Node HTTP server for the parts of HuMun that the outside world calls:
+// Google's sign-in redirect and Twilio's inbound-text webhook.
+//
+// Every route is a Web-standard (Request) => Response handler, like the ingest
+// handler, so this file is just an adapter — the same handlers mount unchanged
+// on Hono, a Next route or a Worker when you pick a host.
+//
+//   npm run server            listens on PORT (default 8787)
+//
+// Google and Twilio both need a public https URL. Locally, run a tunnel
+// (e.g. `ngrok http 8787`) and put its address in PUBLIC_BASE_URL.
+import "../lib/env";
+import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { ClientStore } from "../clients/client_store";
+import { createConnectHandlers } from "../connect/handlers";
+import { createInboundSmsHandler } from "../textqa/inbound";
+
+const PORT = Number(process.env.PORT ?? 8787);
+const BASE = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+if (!BASE) {
+  console.error("PUBLIC_BASE_URL is not set in .env — Google and Twilio need the public https address of this server.");
+  process.exit(1);
+}
+
+const dbPath = process.env.SQLITE_PATH?.trim() || "./data/analytics.db";
+mkdirSync(dirname(dbPath), { recursive: true });
+const clients = new ClientStore(dbPath);
+const connect = createConnectHandlers(clients);
+const inbound = createInboundSmsHandler({ clients, publicBaseUrl: BASE });
+
+type Handler = (req: Request) => Promise<Response>;
+const routes: Record<string, Handler> = {
+  "GET /connect/google": connect.start,
+  "GET /oauth/google/callback": connect.callback,
+  "GET /connect/google/property": connect.chooseProperty,
+  "POST /sms/inbound": inbound,
+  "GET /health": async () => new Response("ok"),
+};
+
+async function toRequest(req: IncomingMessage): Promise<Request> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  return new Request(`http://localhost${req.url ?? "/"}`, {
+    method: req.method,
+    headers,
+    body: hasBody ? Buffer.concat(chunks) : undefined,
+  });
+}
+
+async function send(res: ServerResponse, r: Response): Promise<void> {
+  res.statusCode = r.status;
+  r.headers.forEach((v, k) => res.setHeader(k, v));
+  res.end(Buffer.from(await r.arrayBuffer()));
+}
+
+createServer(async (req, res) => {
+  try {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const handler = routes[`${req.method} ${path}`];
+    if (!handler) return send(res, new Response("not found", { status: 404 }));
+    await send(res, await handler(await toRequest(req)));
+  } catch (err) {
+    console.error("[server]", err);
+    await send(res, new Response("server error", { status: 500 }));
+  }
+}).listen(PORT, () => {
+  console.log(`HuMun server on http://localhost:${PORT}`);
+  console.log(`  Google redirect URI:  ${BASE}/oauth/google/callback`);
+  console.log(`  Twilio SMS webhook:   ${BASE}/sms/inbound   (HTTP POST)`);
+});
