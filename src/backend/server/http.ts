@@ -16,6 +16,8 @@ import { dirname } from "node:path";
 import { ClientStore } from "../clients/client_store";
 import { createConnectHandlers } from "../connect/handlers";
 import { createInboundSmsHandler } from "../textqa/inbound";
+import { AccountStore } from "../auth/account_store";
+import { createAuthHandlers } from "../auth/handlers";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BASE = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
@@ -27,11 +29,20 @@ if (!BASE) {
 const dbPath = process.env.SQLITE_PATH?.trim() || "./data/analytics.db";
 mkdirSync(dirname(dbPath), { recursive: true });
 const clients = new ClientStore(dbPath);
+const accounts = new AccountStore(dbPath);
+const auth = createAuthHandlers({ clients, accounts, publicBaseUrl: BASE });
 const connect = createConnectHandlers(clients);
 const inbound = createInboundSmsHandler({ clients, publicBaseUrl: BASE });
 
 type Handler = (req: Request) => Promise<Response>;
 const routes: Record<string, Handler> = {
+  "GET /": async () => new Response(null, { status: 302, headers: { location: "/account" } }),
+  "GET /login": auth.login,
+  "GET /auth/google": auth.start,
+  "GET /auth/google/callback": auth.callback,
+  "GET /account": auth.account,
+  "POST /account/setup": auth.setup,
+  "POST /logout": auth.logout,
   "GET /connect/google": connect.start,
   "GET /oauth/google/callback": connect.callback,
   "GET /connect/google/property": connect.chooseProperty,
@@ -54,7 +65,11 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
 
 async function send(res: ServerResponse, r: Response): Promise<void> {
   res.statusCode = r.status;
-  r.headers.forEach((v, k) => res.setHeader(k, v));
+  r.headers.forEach((v, k) => {
+    if (k !== "set-cookie") res.setHeader(k, v);
+  });
+  const cookies = r.headers.getSetCookie();
+  if (cookies.length) res.setHeader("set-cookie", cookies);
   res.end(Buffer.from(await r.arrayBuffer()));
 }
 
@@ -70,6 +85,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, () => {
   console.log(`HuMun server on http://localhost:${PORT}`);
-  console.log(`  Google redirect URI:  ${BASE}/oauth/google/callback`);
+  console.log(`  Sign in:              ${BASE}/login`);
+  console.log(`  Google redirect URIs: ${BASE}/auth/google/callback  and  ${BASE}/oauth/google/callback`);
   console.log(`  Twilio SMS webhook:   ${BASE}/sms/inbound   (HTTP POST)`);
 });

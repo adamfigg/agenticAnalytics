@@ -9,13 +9,14 @@ const ADMIN_URL = "https://analyticsadmin.googleapis.com/v1beta/accountSummaries
 
 export const GA_SCOPE = "https://www.googleapis.com/auth/analytics.readonly";
 
-function cfg(): { id: string; secret: string; redirect: string } {
+/** Client id, secret and the full redirect URI for a callback path on this server. */
+export function cfg(path = "/oauth/google/callback"): { id: string; secret: string; redirect: string } {
   const id = process.env.GOOGLE_CLIENT_ID?.trim();
   const secret = process.env.GOOGLE_CLIENT_SECRET?.trim();
   const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
   const missing = [!id && "GOOGLE_CLIENT_ID", !secret && "GOOGLE_CLIENT_SECRET", !base && "PUBLIC_BASE_URL"].filter(Boolean);
   if (missing.length) throw new Error(`not set in .env: ${missing.join(", ")}`);
-  return { id: id!, secret: secret!, redirect: `${base}/oauth/google/callback` };
+  return { id: id!, secret: secret!, redirect: `${base}${path}` };
 }
 
 /** Where to send the client's browser. `state` is our signed token. */

@@ -191,7 +191,7 @@ rather than a sum of daily counts that double-counts everyone who returned.
 Clients on the plus plan can text a question ("how many people hit checkout yesterday?") and get an answer from their own Google Analytics.
 
 ```bash
-npm run server                                   # Google sign-in + Twilio webhook, port 8787
+npm run server                                   # sign-in, accounts, Google connect, Twilio webhook (port 8787)
 npm run client -- add --name "Joe's Bakery" --phone +18015551234 --plan plus
 npm run client -- list
 npm run client -- link --phone +18015551234      # fresh "connect Google Analytics" link
@@ -206,3 +206,9 @@ Setup, once:
 5. Add a client, send them the connect link, then text the Twilio number from their phone.
 
 See `CLAUDE.md` -> "Text your analyst" for the rules this feature follows.
+
+## Client sign-in
+
+Clients sign in with Google at `/login` (name and email only — no passwords stored), set up their business once (name, mobile number, time zone), and land on `/account`, where they connect Google Analytics. New accounts start on Basic; move someone to Plus with `npm run client -- plan --phone ... --plan plus`.
+
+The Google OAuth client needs both redirect URIs: `<PUBLIC_BASE_URL>/auth/google/callback` (sign-in) and `<PUBLIC_BASE_URL>/oauth/google/callback` (Analytics connection).

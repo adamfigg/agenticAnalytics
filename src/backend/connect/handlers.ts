@@ -9,18 +9,7 @@
 import type { ClientStore } from "../clients/client_store";
 import { decrypt, encrypt, signToken, verifyToken } from "../lib/secret";
 import { accessToken, authUrl, exchangeCode, listProperties } from "./google";
-
-const esc = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-function page(title: string, body: string, status = 200): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} — HuMun</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;background:#0A0D13;color:#E9E4D8;max-width:520px;margin:12vh auto;padding:0 20px}
-h1{font-size:1.5rem;font-weight:600}p{color:#B9BFC9}a.b{display:block;margin:10px 0;padding:14px 16px;border:1px solid #2A3244;border-radius:6px;color:#E9E4D8;text-decoration:none}
-a.b:hover{border-color:#8FB4FF}small{color:#8B94A3}</style></head><body>${body}</body></html>`;
-  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8" } });
-}
+import { esc, page } from "../server/html";
 
 const done = (name: string, prop: string) =>
   page(
