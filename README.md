@@ -222,3 +222,21 @@ After sign-in, `/account` is the client's dashboard: yesterday's findings (the s
 ```
 
 `npm run server` now also serves `/track.js` and `/api/ingest`. Ingest only counts site ids that belong to a client, and counts each day in that client's time zone.
+
+## Alerts and admin
+
+Problems reach the team the moment they happen: failed text replies, lost Google connections, sign-in and checkout failures, payment failures, server errors, and sites that quietly stop sending visits (checked hourly). Each problem alerts once an hour at most; repeats are counted. Warnings go to `ALERT_EMAIL`; critical ones also text `ALERT_PHONE`. Everything is logged as one JSON line per event, with phone numbers and emails masked.
+
+`/admin` (Google accounts listed in `ADMIN_EMAILS`) shows recent alerts and every client's health: plan, Google connection, focus, last visit.
+
+## Plans and payments (Stripe)
+
+Clients pick Basic or Plus on their account page and pay through Stripe Checkout; "Change plan, update card or cancel" opens Stripe's billing portal. Prices live in Stripe, not in code.
+
+Setup, in Stripe **test mode** first:
+1. Create two products with monthly prices (Basic, Plus); put the price ids in `STRIPE_PRICE_BASIC` / `STRIPE_PRICE_PLUS`.
+2. Put the secret key in `STRIPE_SECRET_KEY`.
+3. Developers -> Webhooks: endpoint `<PUBLIC_BASE_URL>/billing/webhook` with events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+4. Settings -> Billing -> Customer portal: turn it on and allow plan switching between the two prices.
+
+When a subscription ends, the client drops to Basic (texting stops) and you get an alert.

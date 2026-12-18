@@ -19,6 +19,8 @@ import { exchangeLogin, loginUrl } from "./google_login";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { CounterStore } from "../ingest/store";
 import { renderDashboard } from "../dashboard/view";
+import type { Alerts } from "../ops/alerts";
+import { errText } from "../ops/log";
 import { BUSINESS_TYPES, GOALS } from "../dashboard/focus";
 import type { BusinessType, Client, Goal } from "../clients/client_store";
 
@@ -74,12 +76,39 @@ export function parseFunnelInput(raw: string): string[] {
   return out;
 }
 
+/** The plan box on the account page: subscribe, or manage an existing subscription in Stripe. */
+export function planPanel(client: Client, flash: string | null): string {
+  const b = client.billing;
+  const note =
+    flash === "success"
+      ? `<p class="up">You're subscribed. Thank you!</p>`
+      : flash === "error"
+        ? `<p class="err">We couldn't reach our payment provider. We've been alerted; please try again in a few minutes.</p>`
+        : "";
+  const choose = `<form method="post" action="/billing/checkout"><input type="hidden" name="plan" value="basic"><button class="b" type="submit"><strong>Basic</strong><br><small>Your focused dashboard and a morning summary whenever something moves.</small></button></form>
+<form method="post" action="/billing/checkout"><input type="hidden" name="plan" value="plus"><button class="b p" type="submit">Plus: everything in Basic, and text your analyst any question</button></form>
+<small>Secure checkout by Stripe. Cancel any time.</small>`;
+  const manage = `<form method="post" action="/billing/portal"><button class="b" type="submit">Change plan, update card or cancel</button></form>`;
+  const plan = client.plan === "plus" ? "Plus" : "Basic";
+  switch (b.status) {
+    case "active":
+      return `${note}<p style="margin-top:0"><strong>${plan}</strong>, active.</p>${manage}`;
+    case "past_due":
+      return `${note}<p class="err" style="margin-top:0">Your last payment didn't go through. Update your card to keep ${plan} running.</p>${manage}`;
+    case "canceled":
+      return `${note}<p style="margin-top:0">Your subscription has ended. Pick a plan to start again.</p>${choose}`;
+    default:
+      return `${note}<p style="margin-top:0">Choose a plan.</p>${choose}`;
+  }
+}
+
 export interface AuthDeps {
   clients: ClientStore;
   accounts: AccountStore;
   publicBaseUrl: string;
   /** Visit counters, for the dashboard. Without it the account page shows settings only. */
   counters?: CounterStore;
+  alerts?: Alerts;
   /** Injected for tests. */
   exchange?: typeof exchangeLogin;
 }
@@ -171,7 +200,7 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
         res.headers.append("set-cookie", cookie(SESSION, sid, SESSION_DAYS * 86400));
         return res;
       } catch (err) {
-        console.warn(`[auth] ${err instanceof Error ? err.message : err}`);
+        await deps.alerts?.raise({ key: "sign-in", severity: "warning", title: "A client couldn't sign in", detail: errText(err) });
         return page("Couldn't sign in", `<h1>That didn't work.</h1><p>${esc(err instanceof Error ? err.message : "Unknown error")}</p><a class="b" href="/login">Try again</a>`, 502, { "set-cookie": clear });
       }
     },
@@ -204,6 +233,8 @@ ${dashboard}
 ${saved ? `<p class="up">Saved.</p>` : ""}
 <form method="post" action="/account/funnel"><label for="funnel">Funnel pages</label><textarea id="funnel" name="funnel">${esc(client.funnel.join("\n"))}</textarea>
 <button class="b" type="submit">Save funnel</button></form></div>
+<h2>Plan</h2>
+<div class="panel">${planPanel(client, new URL(req.url).searchParams.get("billing"))}</div>
 <h2>Account</h2>
 <div class="panel"><dl><dt>Plan</dt><dd>${client.plan === "plus" ? "Plus" : "Basic"}</dd>
 <dt>Texts to</dt><dd>${esc(client.phone)}</dd>

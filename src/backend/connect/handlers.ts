@@ -10,6 +10,8 @@ import type { ClientStore } from "../clients/client_store";
 import { decrypt, encrypt, signToken, verifyToken } from "../lib/secret";
 import { accessToken, authUrl, exchangeCode, listProperties } from "./google";
 import { esc, page } from "../server/html";
+import type { Alerts } from "../ops/alerts";
+import { errText } from "../ops/log";
 
 const done = (name: string, prop: string) =>
   page(
@@ -18,7 +20,7 @@ const done = (name: string, prop: string) =>
 <small>HuMun has read-only access to your Analytics reports and nothing else in your Google account. You can remove it any time at myaccount.google.com/permissions.</small>`,
   );
 
-export function createConnectHandlers(clients: ClientStore) {
+export function createConnectHandlers(clients: ClientStore, alerts?: Alerts) {
   return {
     async start(req: Request): Promise<Response> {
       const t = new URL(req.url).searchParams.get("t");
@@ -57,7 +59,13 @@ export function createConnectHandlers(clients: ClientStore) {
           .join("");
         return page("Pick your site", `<h1>Which site should HuMun watch?</h1>${links}`);
       } catch (err) {
-        console.warn(`[connect] ${client.name}: ${err instanceof Error ? err.message : err}`);
+        await alerts?.raise({
+          key: `connect:${client.id}`,
+          severity: "warning",
+          title: `${client.name} couldn't connect Google Analytics`,
+          detail: errText(err),
+          clientId: client.id,
+        });
         return page("Couldn't connect", `<h1>That didn't work.</h1><p>${esc(err instanceof Error ? err.message : "Unknown error")}</p>`, 502);
       }
     },

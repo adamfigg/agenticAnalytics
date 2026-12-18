@@ -14,7 +14,7 @@ import { DIMENSIONS, METRICS, ReportRequest, runReport } from "../connect/ga4";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SYSTEM = readFileSync(join(HERE, "../prompts/text_answer.md"), "utf8");
 
-const MODEL = "claude-haiku-4-5";
+const MODEL = "claude-haiku-5-5";
 const MAX_ROUNDS = 4;
 
 const TOOL: Anthropic.Tool = {

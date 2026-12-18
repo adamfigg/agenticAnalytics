@@ -12,6 +12,8 @@ import { gate } from "./gate";
 import { answerQuestion } from "./answer";
 import { sendText, verifyTwilio } from "./twilio";
 import { focusFor, focusSentence } from "../dashboard/focus";
+import type { Alerts } from "../ops/alerts";
+import { errText, log, mask } from "../ops/log";
 
 const EMPTY_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
@@ -24,6 +26,7 @@ export interface InboundDeps {
   /** Injected for tests. */
   send?: typeof sendText;
   answer?: typeof answerQuestion;
+  alerts?: Alerts;
 }
 
 export function createInboundSmsHandler(deps: InboundDeps) {
@@ -40,7 +43,7 @@ export function createInboundSmsHandler(deps: InboundDeps) {
     const authToken = process.env.TWILIO_AUTH_TOKEN?.trim() ?? "";
 
     if (!authToken || !verifyTwilio(authToken, url, params, req.headers.get("x-twilio-signature"))) {
-      console.warn("[sms] rejected inbound webhook with a bad or missing Twilio signature");
+      log("warn", "sms_bad_signature", {});
       return new Response("forbidden", { status: 403 });
     }
 
@@ -60,8 +63,11 @@ export function createInboundSmsHandler(deps: InboundDeps) {
     waitUntil(
       (async () => {
         if (decision.kind === "reply") {
-          console.log(`[sms] ${from}: ${decision.reason}`);
-          await send(from, decision.text);
+          log("info", "sms_canned_reply", { from: mask(from), reason: decision.reason });
+          const sent = await send(from, decision.text);
+          if (!sent.ok) {
+            await deps.alerts?.raise({ key: "sms-send", severity: "warning", title: "A text reply failed to send", detail: `Twilio: ${sent.reason}` });
+          }
           return;
         }
         try {
@@ -73,15 +79,39 @@ export function createInboundSmsHandler(deps: InboundDeps) {
             today,
             focus: focusSentence(focusFor(client!.profile)),
           });
-          console.log(`[sms] answered ${client!.name} (${result.reportsRun} report(s))`);
+          log("info", "sms_answered", { client: client!.id, reports: result.reportsRun });
           const sent = await send(from, result.text);
-          if (!sent.ok) console.warn(`[sms] reply to ${client!.name} failed: ${sent.reason}`);
+          if (!sent.ok) {
+            await deps.alerts?.raise({
+              key: `sms-send:${client!.id}`,
+              severity: "critical",
+              title: `${client!.name} asked a question but the answer didn't send`,
+              detail: `Twilio: ${sent.reason}`,
+              clientId: client!.id,
+            });
+          }
         } catch (err) {
           // A failure on our side shouldn't use up one of their questions.
           deps.clients.refundTextQuestion(client!.id, today);
-          const reason = err instanceof Error ? err.message : String(err);
-          console.warn(`[sms] could not answer ${client!.name}: ${reason}`);
+          const reason = errText(err);
           const reconnect = /invalid_grant|refresh token|Google token error/i.test(reason);
+          await deps.alerts?.raise(
+            reconnect
+              ? {
+                  key: `google-lost:${client!.id}`,
+                  severity: "warning",
+                  title: `${client!.name} lost their Google Analytics connection`,
+                  detail: "They were texted a reconnect link. If it keeps happening, check they still have access to the property.",
+                  clientId: client!.id,
+                }
+              : {
+                  key: `sms-answer:${client!.id}`,
+                  severity: "critical",
+                  title: `Couldn't answer a question from ${client!.name}`,
+                  detail: reason,
+                  clientId: client!.id,
+                },
+          );
           await send(
             from,
             reconnect

@@ -20,6 +20,11 @@ import { AccountStore } from "../auth/account_store";
 import { createAuthHandlers } from "../auth/handlers";
 import { SqliteCounterStore } from "../ingest/sqlite_store";
 import { CORS, createSiteIngest } from "../ingest/site_ingest";
+import { Alerts } from "../ops/alerts";
+import { createAdminHandler } from "../ops/admin";
+import { createBillingHandlers } from "../billing/handlers";
+import { checkQuietSites } from "../ops/watchdog";
+import { errText, log } from "../ops/log";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -35,12 +40,22 @@ mkdirSync(dirname(dbPath), { recursive: true });
 const clients = new ClientStore(dbPath);
 const accounts = new AccountStore(dbPath);
 const counters = new SqliteCounterStore(dbPath);
-const auth = createAuthHandlers({ clients, accounts, counters, publicBaseUrl: BASE });
+const alerts = new Alerts(dbPath);
+const auth = createAuthHandlers({ clients, accounts, counters, alerts, publicBaseUrl: BASE });
+const admin = createAdminHandler({ clients, accounts, counters, alerts });
+const billing = createBillingHandlers({ clients, accounts, alerts, publicBaseUrl: BASE });
+
+// Anything that escapes a handler still reaches you.
+process.on("unhandledRejection", (err) => void alerts.raise({ key: "crash:unhandled", severity: "critical", title: "Server error (unhandled)", detail: errText(err) }));
+process.on("uncaughtException", (err) => void alerts.raise({ key: "crash:uncaught", severity: "critical", title: "Server error (uncaught)", detail: errText(err) }));
+
+// Hourly: sites that quietly stopped sending visits.
+setInterval(() => void checkQuietSites(clients, counters, alerts).catch((e) => log("error", "watchdog_failed", { error: errText(e) })), 60 * 60 * 1000).unref();
 
 const TRACK_JS = readFileSync(fileURLToPath(new URL("../../../public/track.js", import.meta.url)), "utf8");
 const ingest = createSiteIngest(clients, counters);
-const connect = createConnectHandlers(clients);
-const inbound = createInboundSmsHandler({ clients, publicBaseUrl: BASE });
+const connect = createConnectHandlers(clients, alerts);
+const inbound = createInboundSmsHandler({ clients, publicBaseUrl: BASE, alerts });
 
 type Handler = (req: Request) => Promise<Response>;
 const routes: Record<string, Handler> = {
@@ -54,6 +69,10 @@ const routes: Record<string, Handler> = {
   "GET /account/focus": auth.focusForm,
   "POST /account/focus": auth.focusSave,
   "POST /logout": auth.logout,
+  "GET /admin": admin,
+  "POST /billing/checkout": billing.checkout,
+  "POST /billing/portal": billing.portal,
+  "POST /billing/webhook": billing.webhook,
   "POST /api/ingest": ingest,
   "OPTIONS /api/ingest": ingest,
   "GET /track.js": async () =>
@@ -95,7 +114,8 @@ createServer(async (req, res) => {
     if (!handler) return send(res, new Response("not found", { status: 404 }));
     await send(res, await handler(await toRequest(req)));
   } catch (err) {
-    console.error("[server]", err);
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    await alerts.raise({ key: `500:${req.method} ${path}`, severity: "critical", title: `Server error on ${req.method} ${path}`, detail: errText(err) });
     await send(res, new Response("server error", { status: 500 }));
   }
 }).listen(PORT, () => {
@@ -103,4 +123,6 @@ createServer(async (req, res) => {
   console.log(`  Sign in:              ${BASE}/login`);
   console.log(`  Google redirect URIs: ${BASE}/auth/google/callback  and  ${BASE}/oauth/google/callback`);
   console.log(`  Twilio SMS webhook:   ${BASE}/sms/inbound   (HTTP POST)`);
+  console.log(`  Stripe webhook:       ${BASE}/billing/webhook`);
+  console.log(`  Team admin:           ${BASE}/admin`);
 });

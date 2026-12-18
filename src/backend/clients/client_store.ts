@@ -28,6 +28,15 @@ export interface Client {
   funnel: string[];
   /** Answers to the focus questionnaire, or null until they've answered. */
   profile: FocusProfile | null;
+  billing: Billing;
+}
+
+export type BillingStatus = "none" | "active" | "past_due" | "canceled";
+
+export interface Billing {
+  status: BillingStatus;
+  stripeCustomer: string | null;
+  stripeSubscription: string | null;
 }
 
 export type BusinessType = "online_store" | "bookings" | "leads" | "local";
@@ -76,6 +85,9 @@ interface Row {
   site_id: string;
   funnel: string | null;
   profile: string | null;
+  billing_status: string | null;
+  stripe_customer: string | null;
+  stripe_subscription: string | null;
 }
 
 function parseProfile(raw: string | null): FocusProfile | null {
@@ -109,6 +121,11 @@ const toClient = (r: Row): Client => ({
   siteId: r.site_id,
   funnel: parseFunnel(r.funnel),
   profile: parseProfile(r.profile),
+  billing: {
+    status: (["active", "past_due", "canceled"] as const).find((x) => x === r.billing_status) ?? "none",
+    stripeCustomer: r.stripe_customer,
+    stripeSubscription: r.stripe_subscription,
+  },
 });
 
 export const E164 = /^\+[1-9]\d{7,14}$/;
@@ -128,6 +145,9 @@ export class ClientStore {
     if (!cols.has("site_id")) this.db.exec(`ALTER TABLE clients ADD COLUMN site_id TEXT`);
     if (!cols.has("funnel")) this.db.exec(`ALTER TABLE clients ADD COLUMN funnel TEXT`);
     if (!cols.has("profile")) this.db.exec(`ALTER TABLE clients ADD COLUMN profile TEXT`);
+    for (const c of ["billing_status", "stripe_customer", "stripe_subscription"]) {
+      if (!cols.has(c)) this.db.exec(`ALTER TABLE clients ADD COLUMN ${c} TEXT`);
+    }
     this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_site ON clients(site_id)`);
     const missing = this.db.prepare(`SELECT id FROM clients WHERE site_id IS NULL`).all() as { id: string }[];
     for (const { id } of missing) this.db.prepare(`UPDATE clients SET site_id = ? WHERE id = ?`).run(newSiteId(), id);
@@ -176,6 +196,25 @@ export class ClientStore {
 
   setProfile(id: string, profile: FocusProfile): void {
     this.db.prepare(`UPDATE clients SET profile = ? WHERE id = ?`).run(JSON.stringify(profile), id);
+  }
+
+  setBilling(id: string, b: Partial<Billing> & { plan?: Plan }): void {
+    const cur = this.byId(id);
+    if (!cur) return;
+    this.db
+      .prepare(`UPDATE clients SET billing_status = ?, stripe_customer = ?, stripe_subscription = ?, plan = ? WHERE id = ?`)
+      .run(
+        b.status ?? cur.billing.status,
+        b.stripeCustomer !== undefined ? b.stripeCustomer : cur.billing.stripeCustomer,
+        b.stripeSubscription !== undefined ? b.stripeSubscription : cur.billing.stripeSubscription,
+        b.plan ?? cur.plan,
+        id,
+      );
+  }
+
+  byStripeCustomer(customer: string): Client | null {
+    const r = this.db.prepare(`SELECT * FROM clients WHERE stripe_customer = ?`).get(customer) as Row | undefined;
+    return r ? toClient(r) : null;
   }
 
   list(): Client[] {
