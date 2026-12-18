@@ -11,6 +11,7 @@ import { accessToken } from "../connect/google";
 import { gate } from "./gate";
 import { answerQuestion } from "./answer";
 import { sendText, verifyTwilio } from "./twilio";
+import { focusFor, focusSentence } from "../dashboard/focus";
 
 const EMPTY_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
@@ -70,6 +71,7 @@ export function createInboundSmsHandler(deps: InboundDeps) {
             property: client!.gaProperty!,
             businessName: client!.name,
             today,
+            focus: focusSentence(focusFor(client!.profile)),
           });
           console.log(`[sms] answered ${client!.name} (${result.reportsRun} report(s))`);
           const sent = await send(from, result.text);

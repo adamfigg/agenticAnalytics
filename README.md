@@ -212,3 +212,13 @@ See `CLAUDE.md` -> "Text your analyst" for the rules this feature follows.
 Clients sign in with Google at `/login` (name and email only — no passwords stored), set up their business once (name, mobile number, time zone), and land on `/account`, where they connect Google Analytics. New accounts start on Basic; move someone to Plus with `npm run client -- plan --phone ... --plan plus`.
 
 The Google OAuth client needs both redirect URIs: `<PUBLIC_BASE_URL>/auth/google/callback` (sign-in) and `<PUBLIC_BASE_URL>/oauth/google/callback` (Analytics connection).
+
+## Client dashboard
+
+After sign-in, `/account` is the client's dashboard: yesterday's findings (the same step 1 + gate the nightly digest uses — no model call), a two-week visitor trend, top pages, their funnel pages (editable), and the install snippet:
+
+```html
+<script async src="<PUBLIC_BASE_URL>/track.js" data-site="<their site id>" data-endpoint="<PUBLIC_BASE_URL>"></script>
+```
+
+`npm run server` now also serves `/track.js` and `/api/ingest`. Ingest only counts site ids that belong to a client, and counts each day in that client's time zone.

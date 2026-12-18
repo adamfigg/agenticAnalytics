@@ -43,6 +43,8 @@ export interface AnswerDeps {
   businessName: string;
   /** Client-local date, so "yesterday" means their yesterday. */
   today: string;
+  /** What the owner said matters most (from the focus questionnaire). */
+  focus?: string;
 }
 
 export interface AnswerResult {
@@ -55,7 +57,7 @@ export async function answerQuestion(question: string, deps: AnswerDeps): Promis
   const messages: Anthropic.MessageParam[] = [
     {
       role: "user",
-      content: `Business: ${deps.businessName}\nToday (their local date): ${deps.today}\n\nTheir text message:\n<<<\n${question.slice(0, 600)}\n>>>`,
+      content: `Business: ${deps.businessName}\nToday (their local date): ${deps.today}\n${deps.focus ? `Focus: ${deps.focus}\n` : ""}\nTheir text message:\n<<<\n${question.slice(0, 600)}\n>>>`,
     },
   ];
   let reportsRun = 0;

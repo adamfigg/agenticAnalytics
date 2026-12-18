@@ -4,7 +4,7 @@
 // one thing to back up. The Google refresh token is stored encrypted — see
 // lib/secret.ts.
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 export type Plan = "basic" | "plus";
 
@@ -22,6 +22,24 @@ export interface Client {
   googleTokenEnc: string | null;
   /** IANA zone, so "yesterday" means the client's yesterday. */
   timezone: string;
+  /** Public id in the tracking snippet (data-site). Not a secret, not the client id. */
+  siteId: string;
+  /** Page paths in funnel order, e.g. ["/", "/pricing", "/checkout", "/thank-you"]. */
+  funnel: string[];
+  /** Answers to the focus questionnaire, or null until they've answered. */
+  profile: FocusProfile | null;
+}
+
+export type BusinessType = "online_store" | "bookings" | "leads" | "local";
+export type Goal = "more_sales" | "convert_better" | "more_visitors" | "fix_leaks";
+
+export interface FocusProfile {
+  businessType: BusinessType;
+  goal: Goal;
+  /** What a "win" is called for them: order, booking, lead, call… */
+  winWord: string;
+  /** Wins per month that would make it a good month; optional. */
+  monthlyTarget: number | null;
 }
 
 const SCHEMA = `
@@ -55,7 +73,29 @@ interface Row {
   ga_property: string | null;
   google_token_enc: string | null;
   timezone: string;
+  site_id: string;
+  funnel: string | null;
+  profile: string | null;
 }
+
+function parseProfile(raw: string | null): FocusProfile | null {
+  try {
+    const v = JSON.parse(raw ?? "null");
+    return v && typeof v.goal === "string" && typeof v.businessType === "string" ? (v as FocusProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseFunnel(raw: string | null): string[] {
+  try {
+    const v = JSON.parse(raw ?? "");
+    if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length > 0) return v;
+  } catch {}
+  return ["/"];
+}
+
+const newSiteId = (): string => randomBytes(9).toString("base64url");
 
 const toClient = (r: Row): Client => ({
   id: r.id,
@@ -66,6 +106,9 @@ const toClient = (r: Row): Client => ({
   gaProperty: r.ga_property,
   googleTokenEnc: r.google_token_enc,
   timezone: r.timezone,
+  siteId: r.site_id,
+  funnel: parseFunnel(r.funnel),
+  profile: parseProfile(r.profile),
 });
 
 export const E164 = /^\+[1-9]\d{7,14}$/;
@@ -76,6 +119,18 @@ export class ClientStore {
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    this.migrate();
+  }
+
+  /** Columns added after the first release. Safe to run on every start. */
+  private migrate(): void {
+    const cols = new Set((this.db.prepare(`PRAGMA table_info(clients)`).all() as { name: string }[]).map((c) => c.name));
+    if (!cols.has("site_id")) this.db.exec(`ALTER TABLE clients ADD COLUMN site_id TEXT`);
+    if (!cols.has("funnel")) this.db.exec(`ALTER TABLE clients ADD COLUMN funnel TEXT`);
+    if (!cols.has("profile")) this.db.exec(`ALTER TABLE clients ADD COLUMN profile TEXT`);
+    this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_site ON clients(site_id)`);
+    const missing = this.db.prepare(`SELECT id FROM clients WHERE site_id IS NULL`).all() as { id: string }[];
+    for (const { id } of missing) this.db.prepare(`UPDATE clients SET site_id = ? WHERE id = ?`).run(newSiteId(), id);
   }
 
   add(input: { name: string; phone: string; plan?: Plan; textQaDailyCap?: number; timezone?: string }): Client {
@@ -83,8 +138,8 @@ export class ClientStore {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO clients (id, name, phone, plan, text_qa_daily_cap, timezone, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO clients (id, name, phone, plan, text_qa_daily_cap, timezone, created_at, site_id, funnel)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -94,6 +149,8 @@ export class ClientStore {
         input.textQaDailyCap ?? 10,
         input.timezone ?? "America/Denver",
         new Date().toISOString(),
+        newSiteId(),
+        JSON.stringify(["/"]),
       );
     return this.byId(id)!;
   }
@@ -106,6 +163,19 @@ export class ClientStore {
   byPhone(phone: string): Client | null {
     const r = this.db.prepare(`SELECT * FROM clients WHERE phone = ?`).get(phone) as Row | undefined;
     return r ? toClient(r) : null;
+  }
+
+  bySiteId(siteId: string): Client | null {
+    const r = this.db.prepare(`SELECT * FROM clients WHERE site_id = ?`).get(siteId) as Row | undefined;
+    return r ? toClient(r) : null;
+  }
+
+  setFunnel(id: string, paths: string[]): void {
+    this.db.prepare(`UPDATE clients SET funnel = ? WHERE id = ?`).run(JSON.stringify(paths), id);
+  }
+
+  setProfile(id: string, profile: FocusProfile): void {
+    this.db.prepare(`UPDATE clients SET profile = ? WHERE id = ?`).run(JSON.stringify(profile), id);
   }
 
   list(): Client[] {

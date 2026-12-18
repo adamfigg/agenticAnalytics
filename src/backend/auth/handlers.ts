@@ -5,6 +5,9 @@
 //   GET  /auth/google/callback   back from Google: start a session
 //   GET  /account                your account (or the one-time setup form)
 //   POST /account/setup          create the business record
+//   GET  /account/focus          the four-question focus questionnaire
+//   POST /account/focus          save the answers
+//   POST /account/funnel         save the funnel pages
 //   POST /logout                 end the session
 import type { ClientStore } from "../clients/client_store";
 import { E164, localDate } from "../clients/client_store";
@@ -14,6 +17,10 @@ import type { AccountStore, User } from "./account_store";
 import { SESSION_DAYS } from "./account_store";
 import { exchangeLogin, loginUrl } from "./google_login";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { CounterStore } from "../ingest/store";
+import { renderDashboard } from "../dashboard/view";
+import { BUSINESS_TYPES, GOALS } from "../dashboard/focus";
+import type { BusinessType, Client, Goal } from "../clients/client_store";
 
 const SESSION = "hm_session";
 const STATE = "hm_state";
@@ -48,10 +55,31 @@ export function normalizePhone(raw: string): string | null {
   return E164.test(out) ? out : null;
 }
 
+/** One path per line; full URLs are reduced to their path. At most 8 steps. */
+export function parseFunnelInput(raw: string): string[] {
+  const out: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    let p = line.trim();
+    if (!p) continue;
+    try {
+      if (/^https?:\/\//i.test(p)) p = new URL(p).pathname;
+    } catch {
+      continue;
+    }
+    if (!p.startsWith("/")) p = `/${p}`;
+    p = p.slice(0, 200);
+    if (!out.includes(p)) out.push(p);
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
 export interface AuthDeps {
   clients: ClientStore;
   accounts: AccountStore;
   publicBaseUrl: string;
+  /** Visit counters, for the dashboard. Without it the account page shows settings only. */
+  counters?: CounterStore;
   /** Injected for tests. */
   exchange?: typeof exchangeLogin;
 }
@@ -80,6 +108,30 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <label for="tz">Time zone</label><select id="tz" name="tz">${zones}</select>
 <button class="b p" type="submit" style="margin-top:22px">Create my account</button>
 </form><small>Signed in as ${esc(user.email)}.</small>`,
+      error ? 400 : 200,
+    );
+  }
+
+  function focusPage(client: Client, error = ""): Response {
+    const p = client.profile;
+    const radio = (name: string, opts: [string, string, ...string[]][], picked?: string) =>
+      opts
+        .map(([v, label]) => `<label class="opt"><input type="radio" name="${name}" value="${v}"${picked === v ? " checked" : ""} required> ${esc(label)}</label>`)
+        .join("");
+    const winPage = client.funnel.length > 1 ? client.funnel[client.funnel.length - 1]! : "";
+    return page(
+      "Your focus",
+      `<h1>What matters to you?</h1><p>Four quick questions. HuMun uses your answers to decide what your dashboard and texts lead with.</p>
+${error ? `<p class="err">${esc(error)}</p>` : ""}
+<form method="post" action="/account/focus">
+<fieldset><legend>1. What does your website do for your business?</legend>${radio("type", BUSINESS_TYPES, p?.businessType)}</fieldset>
+<fieldset><legend>2. What do you want most right now?</legend>${radio("goal", GOALS, p?.goal)}</fieldset>
+<label for="winpage">3. Which page do people see after they buy, book or send a form? <small>(optional)</small></label>
+<input id="winpage" name="winpage" placeholder="/thank-you" value="${esc(winPage)}">
+<label for="target">4. How many sales, bookings or leads in a month would make it a good month? <small>(optional)</small></label>
+<input id="target" name="target" inputmode="numeric" placeholder="e.g. 40" value="${p?.monthlyTarget ?? ""}">
+<button class="b p" type="submit" style="margin-top:22px">Save and see my dashboard</button>
+</form><small>You can change these any time.</small>`,
       error ? 400 : 200,
     );
   }
@@ -130,23 +182,82 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
       const client = user.clientId ? deps.clients.byId(user.clientId) : null;
       if (!client) return setupForm(user);
 
+      const connect = `/connect/google?t=${encodeURIComponent(signToken(client.id))}`;
       const ga = client.gaProperty
-        ? `Connected <small>(${esc(client.gaProperty)})</small> · <a href="/connect/google?t=${encodeURIComponent(signToken(client.id))}">change</a>`
-        : `<a class="b p" href="/connect/google?t=${encodeURIComponent(signToken(client.id))}">Connect Google Analytics</a>`;
+        ? `Connected <small>(${esc(client.gaProperty)})</small> · <a href="${connect}">change</a>`
+        : `<a class="b p" href="${connect}">Connect Google Analytics</a>`;
       const texts =
         client.plan === "plus"
           ? `${deps.clients.usedToday(client.id, localDate(client.timezone))} of ${client.textQaDailyCap} used today`
           : "Part of HuMun Plus";
+      const saved = new URL(req.url).searchParams.get("saved") === "funnel";
+      const dashboard = deps.counters
+        ? await renderDashboard({ client, counters: deps.counters, publicBaseUrl: base })
+        : "";
       return page(
         client.name,
         `<h1>${esc(client.name)}</h1>
-<dl><dt>Plan</dt><dd>${client.plan === "plus" ? "Plus" : "Basic"}</dd>
+${dashboard}
+<p><a href="/account/focus">Change what HuMun focuses on</a></p>
+<h2>Your funnel</h2>
+<div class="panel"><p style="margin-top:0">The pages a customer passes through to buy, in order, one per line. HuMun watches where people drop off between them.</p>
+${saved ? `<p class="up">Saved.</p>` : ""}
+<form method="post" action="/account/funnel"><label for="funnel">Funnel pages</label><textarea id="funnel" name="funnel">${esc(client.funnel.join("\n"))}</textarea>
+<button class="b" type="submit">Save funnel</button></form></div>
+<h2>Account</h2>
+<div class="panel"><dl><dt>Plan</dt><dd>${client.plan === "plus" ? "Plus" : "Basic"}</dd>
 <dt>Texts to</dt><dd>${esc(client.phone)}</dd>
 <dt>Text questions</dt><dd>${texts}</dd>
-<dt>Signed in as</dt><dd>${esc(user.email)}</dd></dl>
-<h2 style="font-size:1.1rem;margin-top:28px">Google Analytics</h2><p>${ga}</p>
+<dt>Signed in as</dt><dd>${esc(user.email)}</dd></dl></div>
+<h2>Google Analytics</h2><p>${ga}</p>
 <form method="post" action="/logout"><button class="b" type="submit">Sign out</button></form>`,
+        200,
+        {},
+        true,
       );
+    },
+
+    async focusForm(req: Request): Promise<Response> {
+      const user = current(req);
+      const client = user?.clientId ? deps.clients.byId(user.clientId) : null;
+      if (!client) return redirect("/login");
+      return focusPage(client);
+    },
+
+    async focusSave(req: Request): Promise<Response> {
+      if (!sameOrigin(req)) return new Response("forbidden", { status: 403 });
+      const user = current(req);
+      const client = user?.clientId ? deps.clients.byId(user.clientId) : null;
+      if (!client) return redirect("/login");
+      const f = new URLSearchParams(await req.text());
+      const type = BUSINESS_TYPES.find(([v]) => v === f.get("type"));
+      const goal = GOALS.find(([v]) => v === f.get("goal"));
+      if (!type || !goal) return focusPage(client, "Pick an answer for the first two questions.");
+      const rawTarget = (f.get("target") ?? "").replace(/[^\d]/g, "");
+      const target = rawTarget ? Math.min(Number(rawTarget), 10_000_000) : null;
+      deps.clients.setProfile(client.id, {
+        businessType: type[0] as BusinessType,
+        goal: goal[0] as Goal,
+        winWord: type[2],
+        monthlyTarget: target && target > 0 ? target : null,
+      });
+      const winPage = parseFunnelInput(f.get("winpage") ?? "")[0];
+      if (winPage && winPage !== "/") {
+        const steps = client.funnel.filter((p) => p !== winPage);
+        deps.clients.setFunnel(client.id, [...(steps.length > 1 ? steps.slice(0, -1) : steps), winPage]);
+      }
+      return redirect("/account");
+    },
+
+    async funnel(req: Request): Promise<Response> {
+      if (!sameOrigin(req)) return new Response("forbidden", { status: 403 });
+      const user = current(req);
+      const client = user?.clientId ? deps.clients.byId(user.clientId) : null;
+      if (!client) return redirect("/login");
+      const raw = new URLSearchParams(await req.text()).get("funnel") ?? "";
+      const paths = parseFunnelInput(raw);
+      deps.clients.setFunnel(client.id, paths.length ? paths : ["/"]);
+      return redirect("/account?saved=funnel");
     },
 
     async setup(req: Request): Promise<Response> {
@@ -167,7 +278,7 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
 
       const client = deps.clients.add({ name, phone, timezone: tz });
       deps.accounts.linkClient(user.googleSub, client.id);
-      return redirect("/account");
+      return redirect("/account/focus");
     },
 
     async logout(req: Request): Promise<Response> {

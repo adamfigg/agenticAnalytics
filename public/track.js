@@ -27,7 +27,10 @@
     // sendBeacon survives the unload that ends most sessions; keepalive fetch
     // is the fallback for browsers without it.
     if (navigator.sendBeacon) {
-      navigator.sendBeacon(endpoint, new Blob([body], { type: "application/json" }));
+      // text/plain keeps this a "simple" cross-origin request: browsers refuse
+      // sendBeacon with a JSON content type to another origin. The server
+      // parses the body as JSON regardless.
+      navigator.sendBeacon(endpoint, new Blob([body], { type: "text/plain;charset=UTF-8" }));
     } else {
       fetch(endpoint, { method: "POST", body: body, keepalive: true, mode: "no-cors" });
     }

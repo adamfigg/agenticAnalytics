@@ -18,6 +18,10 @@ import { createConnectHandlers } from "../connect/handlers";
 import { createInboundSmsHandler } from "../textqa/inbound";
 import { AccountStore } from "../auth/account_store";
 import { createAuthHandlers } from "../auth/handlers";
+import { SqliteCounterStore } from "../ingest/sqlite_store";
+import { CORS, createSiteIngest } from "../ingest/site_ingest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BASE = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
@@ -30,7 +34,11 @@ const dbPath = process.env.SQLITE_PATH?.trim() || "./data/analytics.db";
 mkdirSync(dirname(dbPath), { recursive: true });
 const clients = new ClientStore(dbPath);
 const accounts = new AccountStore(dbPath);
-const auth = createAuthHandlers({ clients, accounts, publicBaseUrl: BASE });
+const counters = new SqliteCounterStore(dbPath);
+const auth = createAuthHandlers({ clients, accounts, counters, publicBaseUrl: BASE });
+
+const TRACK_JS = readFileSync(fileURLToPath(new URL("../../../public/track.js", import.meta.url)), "utf8");
+const ingest = createSiteIngest(clients, counters);
 const connect = createConnectHandlers(clients);
 const inbound = createInboundSmsHandler({ clients, publicBaseUrl: BASE });
 
@@ -42,7 +50,14 @@ const routes: Record<string, Handler> = {
   "GET /auth/google/callback": auth.callback,
   "GET /account": auth.account,
   "POST /account/setup": auth.setup,
+  "POST /account/funnel": auth.funnel,
+  "GET /account/focus": auth.focusForm,
+  "POST /account/focus": auth.focusSave,
   "POST /logout": auth.logout,
+  "POST /api/ingest": ingest,
+  "OPTIONS /api/ingest": ingest,
+  "GET /track.js": async () =>
+    new Response(TRACK_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600", ...CORS } }),
   "GET /connect/google": connect.start,
   "GET /oauth/google/callback": connect.callback,
   "GET /connect/google/property": connect.chooseProperty,

@@ -68,7 +68,7 @@ describe("sign-in", () => {
     assert.equal((await post("name=Bakery&phone=12", BASE)).status, 400);
     assert.equal((await post("name=Bakery&phone=8015550123", "https://evil.example")).status, 403);
     const ok = await post("name=Pat%27s+Bakery&phone=(801)+555-0123&tz=America/Denver");
-    assert.equal(ok.headers.get("location"), "/account");
+    assert.equal(ok.headers.get("location"), "/account/focus", "new clients go to the questionnaire");
 
     const c = clients.byPhone("+18015550123");
     assert.equal(c?.name, "Pat's Bakery");
