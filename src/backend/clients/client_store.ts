@@ -29,6 +29,8 @@ export interface Client {
   /** Answers to the focus questionnaire, or null until they've answered. */
   profile: FocusProfile | null;
   billing: Billing;
+  /** They unsubscribed from summary emails. Texts are managed separately (STOP). */
+  emailOptOut: boolean;
 }
 
 export type BillingStatus = "none" | "active" | "past_due" | "canceled";
@@ -91,6 +93,7 @@ interface Row {
   stripe_customer: string | null;
   stripe_subscription: string | null;
   founding: number | null;
+  email_opt_out: number | null;
 }
 
 function parseProfile(raw: string | null): FocusProfile | null {
@@ -130,6 +133,7 @@ const toClient = (r: Row): Client => ({
     stripeCustomer: r.stripe_customer,
     stripeSubscription: r.stripe_subscription,
   },
+  emailOptOut: r.email_opt_out === 1,
 });
 
 export const E164 = /^\+[1-9]\d{7,14}$/;
@@ -153,6 +157,7 @@ export class ClientStore {
       if (!cols.has(c)) this.db.exec(`ALTER TABLE clients ADD COLUMN ${c} TEXT`);
     }
     if (!cols.has("founding")) this.db.exec(`ALTER TABLE clients ADD COLUMN founding INTEGER`);
+    if (!cols.has("email_opt_out")) this.db.exec(`ALTER TABLE clients ADD COLUMN email_opt_out INTEGER`);
     this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_site ON clients(site_id)`);
     const missing = this.db.prepare(`SELECT id FROM clients WHERE site_id IS NULL`).all() as { id: string }[];
     for (const { id } of missing) this.db.prepare(`UPDATE clients SET site_id = ? WHERE id = ?`).run(newSiteId(), id);
@@ -216,6 +221,10 @@ export class ClientStore {
         (b.founding ?? cur.billing.founding) ? 1 : 0,
         id,
       );
+  }
+
+  setEmailOptOut(id: string, optOut: boolean): void {
+    this.db.prepare(`UPDATE clients SET email_opt_out = ? WHERE id = ?`).run(optOut ? 1 : 0, id);
   }
 
   /** Founding spots taken (ever), so the offer closes at the cap. */

@@ -60,3 +60,23 @@ export function decrypt(sealed: string): string {
   d.setAuthTag(tag);
   return Buffer.concat([d.update(body), d.final()]).toString("utf8");
 }
+
+/**
+ * A link token that never expires, for things like unsubscribe links that must
+ * keep working in an email from last year. Scoped by `purpose`, so an
+ * unsubscribe token can't be reused as a connect link.
+ */
+export function signLink(purpose: string, id: string): string {
+  const mac = b64url(createHmac("sha256", appSecret()).update(`${purpose}:${id}`).digest()).slice(0, 32);
+  return `${b64url(Buffer.from(id))}.${mac}`;
+}
+
+export function verifyLink(purpose: string, token: string | null | undefined): string | null {
+  if (!token) return null;
+  const [idPart, mac] = token.split(".");
+  if (!idPart || !mac) return null;
+  const id = Buffer.from(idPart, "base64url").toString("utf8");
+  const expected = Buffer.from(b64url(createHmac("sha256", appSecret()).update(`${purpose}:${id}`).digest()).slice(0, 32));
+  const given = Buffer.from(mac);
+  return given.length === expected.length && timingSafeEqual(given, expected) ? id : null;
+}

@@ -23,6 +23,7 @@ import { CORS, createSiteIngest } from "../ingest/site_ingest";
 import { Alerts } from "../ops/alerts";
 import { createAdminHandler } from "../ops/admin";
 import { createBillingHandlers } from "../billing/handlers";
+import { createUnsubscribeHandler } from "../delivery/unsubscribe";
 import { checkQuietSites } from "../ops/watchdog";
 import { errText, log } from "../ops/log";
 import { readFileSync } from "node:fs";
@@ -43,6 +44,7 @@ const counters = new SqliteCounterStore(dbPath);
 const alerts = new Alerts(dbPath);
 const auth = createAuthHandlers({ clients, accounts, counters, alerts, publicBaseUrl: BASE });
 const admin = createAdminHandler({ clients, accounts, counters, alerts });
+const unsubscribe = createUnsubscribeHandler(clients);
 const billing = createBillingHandlers({ clients, accounts, alerts, publicBaseUrl: BASE });
 
 // Anything that escapes a handler still reaches you.
@@ -66,10 +68,13 @@ const routes: Record<string, Handler> = {
   "GET /account": auth.account,
   "POST /account/setup": auth.setup,
   "POST /account/funnel": auth.funnel,
+  "POST /account/email": auth.emailToggle,
   "GET /account/focus": auth.focusForm,
   "POST /account/focus": auth.focusSave,
   "POST /logout": auth.logout,
   "GET /admin": admin,
+  "GET /unsubscribe": unsubscribe,
+  "POST /unsubscribe": unsubscribe,
   "POST /billing/checkout": billing.checkout,
   "POST /billing/portal": billing.portal,
   "POST /billing/webhook": billing.webhook,

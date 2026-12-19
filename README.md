@@ -242,3 +242,7 @@ Setup, in Stripe **test mode** first:
 **Founding members:** while the four founding price ids are set, fewer than `FOUNDING_SPOTS` (25) clients have taken it, and `FOUNDING_ENDS` hasn't passed, new subscribers are charged founding prices automatically and keep them for as long as they stay subscribed. The plan box shows how many spots are left.
 
 When a subscription ends, the client drops to Basic (texting stops) and you get an alert.
+
+## Unsubscribe and email footer
+
+Every summary email carries the CAN-SPAM basics: a working unsubscribe link and HuMun Data LLC's postal address (both set in `src/backend/lib/brand.ts`). Pass `{ unsubscribeUrl: unsubscribeUrl(base, client.id) }` to `sendEmail` and it also adds the one-click `List-Unsubscribe` headers that Gmail and Yahoo require. Opening the link shows a confirm page (so email scanners can't unsubscribe anyone); the button or a mail app's one-click unsubscribes. Clients can turn summary emails back on from their account page. Texts are separate: Twilio handles STOP and HELP.

@@ -8,6 +8,7 @@
 //   GET  /account/focus          the four-question focus questionnaire
 //   POST /account/focus          save the answers
 //   POST /account/funnel         save the funnel pages
+//   POST /account/email          turn summary emails on or off
 //   POST /logout                 end the session
 import type { ClientStore } from "../clients/client_store";
 import { E164, localDate } from "../clients/client_store";
@@ -253,6 +254,7 @@ ${saved ? `<p class="up">Saved.</p>` : ""}
 <div class="panel"><dl><dt>Plan</dt><dd>${client.plan === "plus" ? "Plus" : "Basic"}</dd>
 <dt>Texts to</dt><dd>${esc(client.phone)}</dd>
 <dt>Text questions</dt><dd>${texts}</dd>
+<dt>Summary emails</dt><dd>${client.emailOptOut ? "Off" : "On"} <form method="post" action="/account/email" style="display:inline"><input type="hidden" name="on" value="${client.emailOptOut ? "1" : "0"}"><button type="submit" style="background:none;border:0;color:#8FB4FF;cursor:pointer;font:inherit;padding:0 0 0 6px;text-decoration:underline">${client.emailOptOut ? "turn on" : "turn off"}</button></form></dd>
 <dt>Signed in as</dt><dd>${esc(user.email)}</dd></dl></div>
 <h2>Google Analytics</h2><p>${ga}</p>
 <form method="post" action="/logout"><button class="b" type="submit">Sign out</button></form>`,
@@ -291,6 +293,16 @@ ${saved ? `<p class="up">Saved.</p>` : ""}
         const steps = client.funnel.filter((p) => p !== winPage);
         deps.clients.setFunnel(client.id, [...(steps.length > 1 ? steps.slice(0, -1) : steps), winPage]);
       }
+      return redirect("/account");
+    },
+
+    async emailToggle(req: Request): Promise<Response> {
+      if (!sameOrigin(req)) return new Response("forbidden", { status: 403 });
+      const user = current(req);
+      const client = user?.clientId ? deps.clients.byId(user.clientId) : null;
+      if (!client) return redirect("/login");
+      const on = new URLSearchParams(await req.text()).get("on") === "1";
+      deps.clients.setEmailOptOut(client.id, !on);
       return redirect("/account");
     },
 
