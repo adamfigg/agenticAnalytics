@@ -22,6 +22,7 @@ import { renderDashboard } from "../dashboard/view";
 import type { Alerts } from "../ops/alerts";
 import { errText } from "../ops/log";
 import { BUSINESS_TYPES, GOALS } from "../dashboard/focus";
+import { FOUNDING, PRICES, foundingCap, foundingOpen } from "../billing/plans";
 import type { BusinessType, Client, Goal } from "../clients/client_store";
 
 const SESSION = "hm_session";
@@ -76,23 +77,36 @@ export function parseFunnelInput(raw: string): string[] {
   return out;
 }
 
-/** The plan box on the account page: subscribe, or manage an existing subscription in Stripe. */
-export function planPanel(client: Client, flash: string | null): string {
+/** The plan box on the account page: subscribe (monthly or yearly, founding prices while open), or manage in Stripe. */
+export function planPanel(client: Client, flash: string | null, foundingAvailable = false, foundingLeft = 0): string {
   const b = client.billing;
+  const founding = b.founding || foundingAvailable;
+  const P = founding ? FOUNDING : PRICES;
   const note =
     flash === "success"
       ? `<p class="up">You're subscribed. Thank you!</p>`
       : flash === "error"
         ? `<p class="err">We couldn't reach our payment provider. We've been alerted; please try again in a few minutes.</p>`
         : "";
-  const choose = `<form method="post" action="/billing/checkout"><input type="hidden" name="plan" value="basic"><button class="b" type="submit"><strong>Basic</strong><br><small>Your focused dashboard and a morning summary whenever something moves.</small></button></form>
-<form method="post" action="/billing/checkout"><input type="hidden" name="plan" value="plus"><button class="b p" type="submit">Plus: everything in Basic, and text your analyst any question</button></form>
-<small>Secure checkout by Stripe. Cancel any time.</small>`;
-  const manage = `<form method="post" action="/billing/portal"><button class="b" type="submit">Change plan, update card or cancel</button></form>`;
+  const was = (plan: "basic" | "plus") => (founding ? ` <s class="muted">$${PRICES[plan].month}</s>` : "");
+  const offer =
+    founding && !b.founding
+      ? `<div class="panel callout" style="margin-top:0"><p class="head">Founding member pricing</p><p style="margin:0">About 25% off, locked in for as long as you stay subscribed. ${foundingLeft} of ${foundingCap()} spots left. In return we'll ask for a short feedback call each month for your first three months.</p></div>`
+      : b.founding
+        ? `<p class="up">You're a founding member: your price is locked in.</p>`
+        : "";
+  const choose = `${offer}<form method="post" action="/billing/checkout">
+<fieldset><legend>Billing</legend>
+<label class="opt"><input type="radio" name="interval" value="month" checked> Monthly</label>
+<label class="opt"><input type="radio" name="interval" value="year"> Yearly: two months free</label></fieldset>
+<button class="b" type="submit" name="plan" value="basic"><strong>Basic: $${P.basic.month}/mo${was("basic")}</strong> or $${P.basic.year}/yr<br><small>Your focused dashboard and a morning summary whenever something moves.</small></button>
+<button class="b p" type="submit" name="plan" value="plus">Plus: $${P.plus.month}/mo${was("plus")} or $${P.plus.year}/yr<br><small>Everything in Basic, and text your analyst any question.</small></button>
+</form><small>Secure checkout by Stripe. Cancel any time. Prices in USD.</small>`;
+  const manage = `<form method="post" action="/billing/portal"><button class="b" type="submit">Change plan, switch to yearly, update card or cancel</button></form>`;
   const plan = client.plan === "plus" ? "Plus" : "Basic";
   switch (b.status) {
     case "active":
-      return `${note}<p style="margin-top:0"><strong>${plan}</strong>, active.</p>${manage}`;
+      return `${note}<p style="margin-top:0"><strong>${plan}</strong>, active.${b.founding ? " Founding member price, locked in." : ""}</p>${manage}`;
     case "past_due":
       return `${note}<p class="err" style="margin-top:0">Your last payment didn't go through. Update your card to keep ${plan} running.</p>${manage}`;
     case "canceled":
@@ -234,7 +248,7 @@ ${saved ? `<p class="up">Saved.</p>` : ""}
 <form method="post" action="/account/funnel"><label for="funnel">Funnel pages</label><textarea id="funnel" name="funnel">${esc(client.funnel.join("\n"))}</textarea>
 <button class="b" type="submit">Save funnel</button></form></div>
 <h2>Plan</h2>
-<div class="panel">${planPanel(client, new URL(req.url).searchParams.get("billing"))}</div>
+<div class="panel">${planPanel(client, new URL(req.url).searchParams.get("billing"), foundingOpen(deps.clients.foundingCount()), foundingCap() - deps.clients.foundingCount())}</div>
 <h2>Account</h2>
 <div class="panel"><dl><dt>Plan</dt><dd>${client.plan === "plus" ? "Plus" : "Basic"}</dd>
 <dt>Texts to</dt><dd>${esc(client.phone)}</dd>

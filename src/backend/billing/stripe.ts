@@ -8,6 +8,7 @@
 // until launch.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Plan } from "../clients/client_store";
+import { envNameFor, lookupPrice, priceId, type Interval } from "./plans";
 
 const API = "https://api.stripe.com/v1";
 
@@ -19,17 +20,15 @@ function key(): string {
   return k;
 }
 
-export function priceFor(plan: Plan): string {
-  const id = (plan === "plus" ? process.env.STRIPE_PRICE_PLUS : process.env.STRIPE_PRICE_BASIC)?.trim();
-  if (!id) throw new Error(`STRIPE_PRICE_${plan.toUpperCase()} is not set in .env`);
+export function priceFor(plan: Plan, interval: Interval = "month", founding = false): string {
+  const id = priceId(plan, interval, founding);
+  if (!id) throw new Error(`${envNameFor(plan, interval, founding)} is not set in .env`);
   return id;
 }
 
-export function planForPrice(priceId: string | undefined): Plan | null {
-  if (!priceId) return null;
-  if (priceId === process.env.STRIPE_PRICE_PLUS?.trim()) return "plus";
-  if (priceId === process.env.STRIPE_PRICE_BASIC?.trim()) return "basic";
-  return null;
+/** Kept for callers that only need the plan. */
+export function planForPrice(id: string | undefined): Plan | null {
+  return lookupPrice(id)?.plan ?? null;
 }
 
 async function post<T>(path: string, form: Record<string, string>, f: Fetch): Promise<T> {
@@ -44,12 +43,12 @@ async function post<T>(path: string, form: Record<string, string>, f: Fetch): Pr
 }
 
 export async function createCheckout(
-  input: { clientId: string; plan: Plan; email: string; customer: string | null; baseUrl: string },
+  input: { clientId: string; plan: Plan; interval?: Interval; founding?: boolean; email: string; customer: string | null; baseUrl: string },
   f: Fetch = fetch,
 ): Promise<string> {
   const form: Record<string, string> = {
     mode: "subscription",
-    "line_items[0][price]": priceFor(input.plan),
+    "line_items[0][price]": priceFor(input.plan, input.interval ?? "month", input.founding ?? false),
     "line_items[0][quantity]": "1",
     client_reference_id: input.clientId,
     "metadata[client_id]": input.clientId,

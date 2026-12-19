@@ -35,6 +35,8 @@ export type BillingStatus = "none" | "active" | "past_due" | "canceled";
 
 export interface Billing {
   status: BillingStatus;
+  /** Signed up at founding member prices (kept for as long as they stay subscribed). */
+  founding: boolean;
   stripeCustomer: string | null;
   stripeSubscription: string | null;
 }
@@ -88,6 +90,7 @@ interface Row {
   billing_status: string | null;
   stripe_customer: string | null;
   stripe_subscription: string | null;
+  founding: number | null;
 }
 
 function parseProfile(raw: string | null): FocusProfile | null {
@@ -123,6 +126,7 @@ const toClient = (r: Row): Client => ({
   profile: parseProfile(r.profile),
   billing: {
     status: (["active", "past_due", "canceled"] as const).find((x) => x === r.billing_status) ?? "none",
+    founding: r.founding === 1,
     stripeCustomer: r.stripe_customer,
     stripeSubscription: r.stripe_subscription,
   },
@@ -148,6 +152,7 @@ export class ClientStore {
     for (const c of ["billing_status", "stripe_customer", "stripe_subscription"]) {
       if (!cols.has(c)) this.db.exec(`ALTER TABLE clients ADD COLUMN ${c} TEXT`);
     }
+    if (!cols.has("founding")) this.db.exec(`ALTER TABLE clients ADD COLUMN founding INTEGER`);
     this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_site ON clients(site_id)`);
     const missing = this.db.prepare(`SELECT id FROM clients WHERE site_id IS NULL`).all() as { id: string }[];
     for (const { id } of missing) this.db.prepare(`UPDATE clients SET site_id = ? WHERE id = ?`).run(newSiteId(), id);
@@ -202,14 +207,20 @@ export class ClientStore {
     const cur = this.byId(id);
     if (!cur) return;
     this.db
-      .prepare(`UPDATE clients SET billing_status = ?, stripe_customer = ?, stripe_subscription = ?, plan = ? WHERE id = ?`)
+      .prepare(`UPDATE clients SET billing_status = ?, stripe_customer = ?, stripe_subscription = ?, plan = ?, founding = ? WHERE id = ?`)
       .run(
         b.status ?? cur.billing.status,
         b.stripeCustomer !== undefined ? b.stripeCustomer : cur.billing.stripeCustomer,
         b.stripeSubscription !== undefined ? b.stripeSubscription : cur.billing.stripeSubscription,
         b.plan ?? cur.plan,
+        (b.founding ?? cur.billing.founding) ? 1 : 0,
         id,
       );
+  }
+
+  /** Founding spots taken (ever), so the offer closes at the cap. */
+  foundingCount(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM clients WHERE founding = 1`).get() as { n: number }).n;
   }
 
   byStripeCustomer(customer: string): Client | null {

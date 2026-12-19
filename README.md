@@ -234,9 +234,11 @@ Problems reach the team the moment they happen: failed text replies, lost Google
 Clients pick Basic or Plus on their account page and pay through Stripe Checkout; "Change plan, update card or cancel" opens Stripe's billing portal. Prices live in Stripe, not in code.
 
 Setup, in Stripe **test mode** first:
-1. Create two products with monthly prices (Basic, Plus); put the price ids in `STRIPE_PRICE_BASIC` / `STRIPE_PRICE_PLUS`.
+1. Create two products, Basic and Plus, each with a monthly and a yearly price: Basic $39/mo and $390/yr, Plus $69/mo and $690/yr. For founding members, add four more prices on the same products: Basic $29/mo and $290/yr, Plus $49/mo and $490/yr. Put all eight price ids in `.env` (names in `.env.example`). Shown prices live in `src/backend/billing/plans.ts`; keep them matching Stripe.
 2. Put the secret key in `STRIPE_SECRET_KEY`.
 3. Developers -> Webhooks: endpoint `<PUBLIC_BASE_URL>/billing/webhook` with events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`.
-4. Settings -> Billing -> Customer portal: turn it on and allow plan switching between the two prices.
+4. Settings -> Billing -> Customer portal: turn it on and allow switching between plans and between monthly and yearly. Founding members switch only among founding prices, so their discount stays with them.
+
+**Founding members:** while the four founding price ids are set, fewer than `FOUNDING_SPOTS` (25) clients have taken it, and `FOUNDING_ENDS` hasn't passed, new subscribers are charged founding prices automatically and keep them for as long as they stay subscribed. The plan box shows how many spots are left.
 
 When a subscription ends, the client drops to Basic (texting stops) and you get an alert.

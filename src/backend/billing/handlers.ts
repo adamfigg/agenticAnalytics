@@ -7,7 +7,8 @@ import { readCookie } from "../auth/handlers";
 import { redirect } from "../server/html";
 import type { Alerts } from "../ops/alerts";
 import { errText, log } from "../ops/log";
-import { createCheckout, createPortal, planForPrice, verifyStripe, type Fetch } from "./stripe";
+import { createCheckout, createPortal, verifyStripe, type Fetch } from "./stripe";
+import { foundingOpen, lookupPrice } from "./plans";
 
 interface StripeEvent {
   id: string;
@@ -36,10 +37,14 @@ export function createBillingHandlers(deps: {
       if (!sameOrigin(req)) return new Response("forbidden", { status: 403 });
       const who = signedIn(req);
       if (!who) return redirect("/login");
-      const plan = new URLSearchParams(await req.text()).get("plan") === "plus" ? "plus" : "basic";
+      const form = new URLSearchParams(await req.text());
+      const plan = form.get("plan") === "plus" ? "plus" : "basic";
+      const interval = form.get("interval") === "year" ? "year" : "month";
+      // Founding is decided here, never trusted from the form.
+      const founding = who.client.billing.founding || foundingOpen(deps.clients.foundingCount());
       try {
         const url = await createCheckout(
-          { clientId: who.client.id, plan, email: who.user.email, customer: who.client.billing.stripeCustomer, baseUrl: base },
+          { clientId: who.client.id, plan, interval, founding, email: who.user.email, customer: who.client.billing.stripeCustomer, baseUrl: base },
           f,
         );
         return new Response(null, { status: 303, headers: { location: url } });
@@ -80,9 +85,10 @@ export function createBillingHandlers(deps: {
       } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
         const client = deps.clients.byStripeCustomer(o.customer) ?? (o.metadata?.client_id ? deps.clients.byId(o.metadata.client_id) : null);
         if (client) {
-          const plan = planForPrice(o.items?.data?.[0]?.price?.id) ?? client.plan;
+          const price = lookupPrice(o.items?.data?.[0]?.price?.id);
+          const plan = price?.plan ?? client.plan;
           const status = o.status === "active" || o.status === "trialing" ? "active" : o.status === "past_due" || o.status === "unpaid" ? "past_due" : "canceled";
-          deps.clients.setBilling(client.id, { stripeCustomer: o.customer, stripeSubscription: o.id, status, plan });
+          deps.clients.setBilling(client.id, { stripeCustomer: o.customer, stripeSubscription: o.id, status, plan, founding: client.billing.founding || !!price?.founding });
           log("info", "billing_subscription", { client: client.id, plan, status });
         }
       } else if (event.type === "customer.subscription.deleted") {
