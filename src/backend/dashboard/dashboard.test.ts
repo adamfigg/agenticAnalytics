@@ -89,7 +89,7 @@ describe("focus", () => {
 
 function numbers(over: Partial<Numbers>): Numbers {
   return {
-    today: "2026-12-18", yesterday: "2026-12-17", days: [], todaySoFar: { date: "2026-12-18", visitors: 0, wins: 0, pages: {} },
+    today: "2026-12-18", yesterday: "2026-12-17", days: [], todaySoFar: { date: "2026-12-18", visitors: 0, wins: 0, pages: {}, sources: {} }, sources: [],
     week: { visitors: 0, wins: 0, rate: 0 }, prevWeek: { visitors: 0, wins: 0, rate: 0 },
     monthToDate: { wins: 0, daysElapsed: 17, daysInMonth: 31 }, funnel: [], movers: [], hasData: true, ...over,
   };

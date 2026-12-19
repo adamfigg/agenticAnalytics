@@ -55,8 +55,25 @@
     send([{ type: "engagement", path: path, seconds: secs }]);
   }
 
+  // Where this visit came from: only the referring site's domain (never the
+  // full address, which can carry search terms), a campaign tag, or "direct".
+  // Sent once, with the first page of a visit; a click to another page of the
+  // same site isn't a new arrival.
+  function source() {
+    try {
+      var tag = new URLSearchParams(location.search).get("utm_source");
+      if (tag) return "utm:" + tag.slice(0, 40);
+      if (!document.referrer) return "direct";
+      var host = new URL(document.referrer).hostname;
+      return host === location.hostname ? "" : host;
+    } catch (e) {
+      return "";
+    }
+  }
+
   // Initial pageview.
-  send([{ type: "pageview", path: path }]);
+  var src = source();
+  send([src ? { type: "pageview", path: path, source: src } : { type: "pageview", path: path }]);
 
   // Time on page, reported when the page is backgrounded or unloaded. Both
   // events are needed: mobile browsers often fire only visibilitychange.

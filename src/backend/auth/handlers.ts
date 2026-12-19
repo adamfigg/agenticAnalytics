@@ -71,7 +71,9 @@ export function parseFunnelInput(raw: string): string[] {
       continue;
     }
     if (!p.startsWith("/")) p = `/${p}`;
-    p = p.slice(0, 200);
+    // Keep a trailing * (prefix match for thank-you pages with order numbers); drop any other.
+    const star = p.endsWith("*");
+    p = p.replace(/\*/g, "").slice(0, 200) + (star ? "*" : "");
     if (!out.includes(p)) out.push(p);
     if (out.length === 8) break;
   }

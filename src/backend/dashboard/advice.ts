@@ -46,7 +46,14 @@ export function adviseFor(n: Numbers, f: Focus): Action[] {
     out.push({
       kpi: "visitors",
       weight: 80,
-      text: `Visitors are down ${r(-visitors)}% on last week. Check your Google Business listing and any ads are still live, then post once on your main social channel today.`,
+      text: (() => {
+        // Name the source that fell most, when one clearly did.
+        const fell = n.sources.filter((x) => x.prev >= 10 && x.name !== "Direct").sort((a, b) => a.visits - a.prev - (b.visits - b.prev))[0];
+        const lead = fell && fell.visits < fell.prev * 0.7
+          ? `Visitors are down ${r(-visitors)}% on last week, mostly from ${fell.name} (${fell.prev} → ${fell.visits}).`
+          : `Visitors are down ${r(-visitors)}% on last week.`;
+        return `${lead} Check your Google Business listing and any ads are still live, then post once on your main social channel today.`;
+      })(),
     });
   } else if (visitors !== null && visitors >= 15) {
     const top = n.movers.find((m) => m.changePct > 0);

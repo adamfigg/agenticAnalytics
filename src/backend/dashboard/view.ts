@@ -13,6 +13,7 @@ import { esc } from "../server/html";
 import { adviseFor } from "./advice";
 import { focusFor, KPI_ORDER, type Focus, type Kpi } from "./focus";
 import { computeNumbers, pctChange, type Numbers } from "./metrics";
+import { GUIDES } from "./guides";
 
 const fmt = (n: number): string => Math.round(n).toLocaleString("en-US");
 const dayLabel = (iso: string): string =>
@@ -102,6 +103,20 @@ function targetBar(n: Numbers, f: Focus): string {
 <div class="axis"><span>${fmt(n.monthToDate.wins)} of ${fmt(f.monthlyTarget)} ${f.winWord}s</span><span>line = where you should be today</span></div></div>`;
 }
 
+function sourcesView(n: Numbers): string {
+  const top = n.sources.filter((s) => s.visits > 0).slice(0, 6);
+  if (top.length === 0) return "";
+  const max = Math.max(...top.map((s) => s.visits), 1);
+  return `<h3>Where visitors came from this week</h3><div class="steps">${top
+    .map((s) => {
+      const ch = s.changePct;
+      const note = ch === null ? "new" : Math.abs(ch) < 10 ? "steady" : `${ch > 0 ? "up" : "down"} ${Math.round(Math.abs(ch))}%`;
+      const tone = ch === null || Math.abs(ch) < 10 ? "muted" : ch > 0 ? "good" : "bad";
+      return `<div class="step"><span>${esc(s.name)}</span><span class="track"><i style="width:${((s.visits / max) * 100).toFixed(1)}%"></i></span><span class="${tone}">${fmt(s.visits)} visits · ${note}</span></div>`;
+    })
+    .join("")}</div>`;
+}
+
 function funnelView(n: Numbers, f: Focus): string {
   if (n.funnel.length === 0) return "";
   const max = Math.max(...n.funnel.map((s) => s.entered), 1);
@@ -136,7 +151,8 @@ export async function renderDashboard({ client, counters, publicBaseUrl, now }: 
     n.hasData
       ? "Your snippet is working. Here it is again for another page or template."
       : "Paste this one line just before <code>&lt;/head&gt;</code> on every page of your site. No cookie banner needed. Visits show up here within a minute."
-  }</p><pre>${esc(snippet)}</pre></div>`;
+  }</p><pre>${esc(snippet)}</pre>
+<p style="margin-bottom:0">Step-by-step guides: ${GUIDES.map((g) => `<a href="/setup/${g.id}">${esc(g.name)}</a>`).join(" · ")}</p></div>`;
 
   if (!n.hasData) return ask + install;
 
@@ -155,6 +171,7 @@ ${targetBar(n, f)}
     .map((k) => `<div class="kpi"><small>${esc(k.name)}</small><b>${esc(k.value)}</b><span class="${k.tone}">${esc(k.change)}</span></div>`)
     .join("")}</div>
 ${f.primary === "funnel" || f.supporting.includes("funnel") ? funnelView(n, f) : ""}
+${f.primary === "visitors" || f.supporting.includes("visitors") ? sourcesView(n) : ""}
 <h3>Do this week</h3>
 ${
   actions.length
@@ -174,7 +191,10 @@ ${
     const up = m.changePct > 0;
     notes.push(`<li>${esc(m.page)}: ${fmt(m.sessions)} visits, <span class="${up ? "good" : "bad"}">${up ? "up" : "down"} ${Math.round(Math.abs(m.changePct))}%</span> on last week</li>`);
   }
+  const visitorsInFocus = f.primary === "visitors" || f.supporting.includes("visitors");
+  const topSources = n.sources.filter((s) => s.visits > 0).slice(0, 4);
   const elseHtml = `<section class="else"><h2>Everything else</h2>
+${!visitorsInFocus && topSources.length ? `<p>Visitors came from: ${topSources.map((s) => `${esc(s.name)} <strong>${fmt(s.visits)}</strong>`).join(" · ")}</p>` : ""}
 ${others.length ? `<p>${others.map((k) => `${esc(k.name)}: <strong>${esc(k.value)}</strong> <span class="${k.tone}">(${esc(k.change)})</span>`).join(" · ")}</p>` : ""}
 ${notes.length ? `<ul>${notes.join("")}</ul>` : "<p>Nothing else moved enough to mention.</p>"}
 <p><small>Today so far: ${fmt(n.todaySoFar.visitors)} visitors, ${fmt(n.todaySoFar.wins)} ${esc(f.winWord)}s.</small></p></section>`;

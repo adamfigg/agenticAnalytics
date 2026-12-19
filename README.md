@@ -246,3 +246,13 @@ When a subscription ends, the client drops to Basic (texting stops) and you get 
 ## Unsubscribe and email footer
 
 Every summary email carries the CAN-SPAM basics: a working unsubscribe link and HuMun Data LLC's postal address (both set in `src/backend/lib/brand.ts`). Pass `{ unsubscribeUrl: unsubscribeUrl(base, client.id) }` to `sendEmail` and it also adds the one-click `List-Unsubscribe` headers that Gmail and Yahoo require. Opening the link shows a confirm page (so email scanners can't unsubscribe anyone); the button or a mail app's one-click unsubscribes. Clients can turn summary emails back on from their account page. Texts are separate: Twilio handles STOP and HELP.
+
+## Install guides
+
+`/setup` lists step-by-step install guides for WordPress (incl. WooCommerce), Shopify, Wix, Squarespace, GoDaddy Website Builder and any other site; `/setup/<builder>` shows one, with the signed-in client's own snippet filled in. The dashboard's install box links to them. Guide text lives in `src/backend/dashboard/guides.ts`; menu names were checked against each builder's help pages in Dec 2026.
+
+Counting wins per builder: Shopify uses a Customer Events pixel that sends a `convert` on `checkout_completed` (checkout doesn't run theme code); Squarespace stores can paste a one-line order snippet on the order confirmation page; everyone else sets their funnel's last page. A funnel step ending in `*` matches every path that starts with it, for thank-you pages with order numbers (e.g. `/checkout/order-received/*` for WooCommerce).
+
+## Visitor sources
+
+The snippet sends where a visit came from, once, with its first page: the referring site's domain only (never the full referring address, which can carry search terms), the `utm_source` campaign tag if present, or `direct`. The server turns it into a label ("Google", "Instagram", "localblog.net") and adds 1 to that label's count for the day; up to 50 labels per site per day, the rest roll into "Other". Sources show on the dashboard (in the focus area when the client's goal involves visitors), and traffic advice names the source that fell.

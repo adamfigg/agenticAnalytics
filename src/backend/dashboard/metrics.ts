@@ -6,12 +6,14 @@ import { localDate } from "../clients/client_store";
 import type { CounterStore } from "../ingest/store";
 import { shiftDate } from "../ingest/store";
 import type { DayCounters } from "../ingest/counters";
+import { stepSessions } from "../ingest/funnel_match";
 
 export interface Day {
   date: string;
   visitors: number;
   wins: number;
   pages: Record<string, { views: number; sessions: number }>;
+  sources: Record<string, number>;
 }
 
 export interface FunnelStep {
@@ -32,6 +34,8 @@ export interface Numbers {
   prevWeek: { visitors: number; wins: number; rate: number };
   monthToDate: { wins: number; daysElapsed: number; daysInMonth: number };
   funnel: FunnelStep[];
+  /** Where visits came from this week vs last, biggest first. */
+  sources: { name: string; visits: number; prev: number; changePct: number | null }[];
   /** Pages whose sessions changed most this week vs last, biggest moves first. */
   movers: { page: string; sessions: number; prev: number; changePct: number }[];
   hasData: boolean;
@@ -41,13 +45,13 @@ function winsOf(d: DayCounters | undefined, funnel: string[]): number {
   if (!d) return 0;
   if (d.conversions > 0) return d.conversions;
   const last = funnel[funnel.length - 1];
-  return funnel.length > 1 && last ? (d.pages[last]?.sessions ?? 0) : 0;
+  return funnel.length > 1 && last ? stepSessions(d.pages, last) : 0;
 }
 
 function toDay(date: string, d: DayCounters | undefined, funnel: string[]): Day {
   const pages: Day["pages"] = {};
   for (const [p, c] of Object.entries(d?.pages ?? {})) pages[p] = { views: c.views, sessions: c.sessions };
-  return { date, visitors: d?.visitors ?? 0, wins: winsOf(d, funnel), pages };
+  return { date, visitors: d?.visitors ?? 0, wins: winsOf(d, funnel), pages, sources: { ...(d?.sources ?? {}) } };
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -55,7 +59,7 @@ const rate = (wins: number, visitors: number) => (visitors > 0 ? (wins / visitor
 export const pctChange = (now: number, before: number): number | null => (before > 0 ? ((now - before) / before) * 100 : null);
 
 function funnelOver(days: Day[], funnel: string[]): number[] {
-  return funnel.map((p) => sum(days.map((d) => d.pages[p]?.sessions ?? 0)));
+  return funnel.map((p) => sum(days.map((d) => stepSessions(d.pages, p))));
 }
 
 function drops(entered: number[]): number[] {
@@ -115,9 +119,21 @@ export async function computeNumbers(client: Client, counters: CounterStore, now
     .sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))
     .slice(0, 5);
 
+  const tally = (ds: Day[]) => {
+    const t: Record<string, number> = {};
+    for (const d of ds) for (const [k, n] of Object.entries(d.sources)) t[k] = (t[k] ?? 0) + n;
+    return t;
+  };
+  const nowSrc = tally(w);
+  const prevSrc = tally(p);
+  const sources = [...new Set([...Object.keys(nowSrc), ...Object.keys(prevSrc)])]
+    .map((name) => ({ name, visits: nowSrc[name] ?? 0, prev: prevSrc[name] ?? 0, changePct: pctChange(nowSrc[name] ?? 0, prevSrc[name] ?? 0) }))
+    .sort((a, b) => b.visits - a.visits || b.prev - a.prev);
+
   return {
     today,
     yesterday,
+    sources,
     days,
     todaySoFar,
     week,

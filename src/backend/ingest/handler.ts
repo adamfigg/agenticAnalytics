@@ -24,7 +24,7 @@ function isRawEvent(v: unknown): v is RawEvent {
   if (typeof e.path !== "string" || e.path.length === 0 || e.path.length > 512) return false;
   switch (e.type) {
     case "pageview":
-      return true;
+      return e.source === undefined || (typeof e.source === "string" && e.source.length <= 100);
     case "click":
       return typeof e.element === "string" && e.element.length <= 128;
     case "engagement":

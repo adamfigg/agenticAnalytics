@@ -24,6 +24,9 @@ import { Alerts } from "../ops/alerts";
 import { createAdminHandler } from "../ops/admin";
 import { createBillingHandlers } from "../billing/handlers";
 import { createUnsubscribeHandler } from "../delivery/unsubscribe";
+import { GUIDES, renderGuide, renderGuideIndex } from "../dashboard/guides";
+import { page as htmlPage } from "./html";
+import { readCookie } from "../auth/handlers";
 import { checkQuietSites } from "../ops/watchdog";
 import { errText, log } from "../ops/log";
 import { readFileSync } from "node:fs";
@@ -73,6 +76,17 @@ const routes: Record<string, Handler> = {
   "POST /account/focus": auth.focusSave,
   "POST /logout": auth.logout,
   "GET /admin": admin,
+  "GET /setup": async () => htmlPage("Install HuMun", renderGuideIndex()),
+  ...Object.fromEntries(
+    GUIDES.map((g) => [
+      `GET /setup/${g.id}`,
+      async (req: Request) => {
+        const user = accounts.sessionUser(readCookie(req, "hm_session"));
+        const client = user?.clientId ? clients.byId(user.clientId) : null;
+        return htmlPage(`Install on ${g.name}`, renderGuide(g, BASE!, client?.siteId ?? null));
+      },
+    ]),
+  ),
   "GET /unsubscribe": unsubscribe,
   "POST /unsubscribe": unsubscribe,
   "POST /billing/checkout": billing.checkout,

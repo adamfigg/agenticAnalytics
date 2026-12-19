@@ -6,6 +6,7 @@
 import type { SiteData, PageRow, FunnelStepRaw } from "../../shared/types";
 import type { CounterStore } from "./store";
 import type { DayCounters } from "./counters";
+import { stepSessions } from "./funnel_match";
 
 export const BASELINE_DAYS = 14;
 
@@ -43,7 +44,7 @@ export async function buildSiteData(input: BuildInput): Promise<SiteData | null>
 
   const funnelSteps: FunnelStepRaw[] = input.funnelOrder.map((path) => ({
     page: path,
-    sessions: byPath.get(path)?.sessions ?? 0,
+    sessions: stepSessions(day.pages, path),
   }));
 
   const baselineDays = await input.store.baseline(
@@ -58,7 +59,7 @@ export async function buildSiteData(input: BuildInput): Promise<SiteData | null>
   const baselineFunnels = baselineDays.map((d) =>
     input.funnelOrder.map((path) => ({
       page: path,
-      sessions: d.pages[path]?.sessions ?? 0,
+      sessions: stepSessions(d.pages, path),
     })),
   );
 
@@ -91,7 +92,7 @@ export async function buildSiteData(input: BuildInput): Promise<SiteData | null>
     baselineConversions: baselineDays.map((d) =>
       d.conversions > 0
         ? d.conversions
-        : (d.pages[input.funnelOrder[input.funnelOrder.length - 1] ?? ""]?.sessions ?? 0),
+        : stepSessions(d.pages, input.funnelOrder[input.funnelOrder.length - 1] ?? ""),
     ),
   };
 }
