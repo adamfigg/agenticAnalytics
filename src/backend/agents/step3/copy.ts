@@ -50,7 +50,7 @@ export async function writeCopy(digest: Digest): Promise<CopyResult> {
 
   try {
     const res = await runModel({
-      model: "claude-haiku-4-5", // a few friendly sentences; no need for a big model
+      model: "claude-haiku-5-5", // a few friendly sentences; no need for a big model
       system: SYSTEM,
       input: JSON.stringify({
         headline: digest.headline,

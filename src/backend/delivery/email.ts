@@ -7,7 +7,7 @@
 // composed here — that would be the drift CLAUDE.md warns about, where the email
 // and the Slack card slowly stop saying the same thing.
 import type { Digest } from "../../shared/types";
-import { renderEmailHtml } from "./email_template";
+import { emailTextFooter, renderEmailHtml, type EmailOptions } from "./email_template";
 import type { DeliveryResult } from "./types";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
@@ -24,7 +24,7 @@ function looksLikeEmail(v: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
-export async function sendEmail(digest: Digest, to: string): Promise<DeliveryResult> {
+export async function sendEmail(digest: Digest, to: string, opts: EmailOptions = {}): Promise<DeliveryResult> {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) {
     return {
@@ -60,8 +60,13 @@ export async function sendEmail(digest: Digest, to: string): Promise<DeliveryRes
         from,
         to: [to],
         subject: digest.headline,
-        html: renderEmailHtml(digest),
-        text: digest.emailBody,
+        html: renderEmailHtml(digest, opts),
+        text: digest.emailBody + emailTextFooter(opts),
+        // One-click unsubscribe (RFC 8058). Gmail and Yahoo require it for bulk
+        // senders, and it puts an "Unsubscribe" button next to the sender name.
+        ...(opts.unsubscribeUrl
+          ? { headers: { "List-Unsubscribe": `<${opts.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
+          : {}),
       }),
     });
 

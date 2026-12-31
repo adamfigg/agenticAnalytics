@@ -11,7 +11,8 @@ const ANTHROPIC_API = "https://api.anthropic.com";
 // project would still behave as though no key were set.
 let client: Anthropic | null = null;
 
-function getClient(): Anthropic {
+/** Exported for agents that need tool use (textqa/answer.ts). Same pinned endpoint. */
+export function getClient(): Anthropic {
   if (client) return client;
 
   const baseURL = anthropicBaseUrl();

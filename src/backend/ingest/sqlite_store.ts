@@ -46,6 +46,16 @@ CREATE TABLE IF NOT EXISTS page_counters (
   PRIMARY KEY (site_id, date, path)
 );
 
+-- Visits per source per day ("Google", "Direct"…). Counts only.
+CREATE TABLE IF NOT EXISTS source_counters (
+  site_id TEXT    NOT NULL,
+  date    TEXT    NOT NULL,
+  source  TEXT    NOT NULL,
+  entries INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (site_id, date, source)
+);
+CREATE INDEX IF NOT EXISTS idx_source_date ON source_counters(date);
+
 -- Retention sweeps and baseline reads both scan by date.
 CREATE INDEX IF NOT EXISTS idx_day_date  ON day_counters(date);
 CREATE INDEX IF NOT EXISTS idx_page_date ON page_counters(date);
@@ -119,6 +129,7 @@ export class SqliteCounterStore implements CounterStore {
       for (const path of touched) {
         this.writePage(state, path);
       }
+      this.writeSources(state);
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
@@ -150,6 +161,21 @@ export class SqliteCounterStore implements CounterStore {
         state.conversionTimeTotalSec,
         state.conversionSamples,
       );
+  }
+
+  private writeSources(state: DayState): void {
+    const stmt = this.db.prepare(
+      `INSERT INTO source_counters (site_id, date, source, entries) VALUES (?, ?, ?, ?)
+       ON CONFLICT(site_id, date, source) DO UPDATE SET entries = excluded.entries`,
+    );
+    for (const [source, n] of Object.entries(state.sources)) stmt.run(state.siteId, state.date, source, n);
+  }
+
+  private readSources(siteId: string, date: string): Record<string, number> {
+    const rows = this.db
+      .prepare("SELECT source, entries FROM source_counters WHERE site_id = ? AND date = ?")
+      .all(siteId, date) as { source: string; entries: number }[];
+    return Object.fromEntries(rows.map((r) => [r.source, r.entries]));
   }
 
   private writePage(state: DayState, path: string): void {
@@ -214,6 +240,7 @@ export class SqliteCounterStore implements CounterStore {
       state.pages[p.path] = ps;
     }
 
+    state.sources = this.readSources(siteId, date);
     return state;
   }
 
@@ -265,6 +292,7 @@ export class SqliteCounterStore implements CounterStore {
       conversions: row.conversions,
       conversionTimeTotalSec: row.conversion_time_total_sec,
       conversionSamples: row.conversion_samples,
+      sources: this.readSources(row.site_id, row.date),
     };
   }
 
@@ -294,6 +322,7 @@ export class SqliteCounterStore implements CounterStore {
         .prepare("DELETE FROM day_counters WHERE date < ?")
         .run(cutoff);
       this.db.prepare("DELETE FROM page_counters WHERE date < ?").run(cutoff);
+      this.db.prepare("DELETE FROM source_counters WHERE date < ?").run(cutoff);
 
       this.db.exec("COMMIT");
 

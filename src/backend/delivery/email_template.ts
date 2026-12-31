@@ -9,6 +9,7 @@
 // layout is a table (Outlook ignores flex and grid), and everything needs a
 // plain-text twin for clients that refuse HTML entirely.
 import type { Digest } from "../../shared/types";
+import { BRAND } from "../lib/brand";
 
 const INK = "#16181d";
 const SOFT = "#5b6270";
@@ -58,7 +59,14 @@ function callout(title: string, body: string, accent: string, bg: string): strin
  * findings. The template adds no claims of its own — if a fact is not in the
  * digest, it does not appear here.
  */
-export function renderEmailHtml(digest: Digest): string {
+export interface EmailOptions {
+  /** One-click unsubscribe link for this client. Required for a real send. */
+  unsubscribeUrl?: string;
+  /** Where "your dashboard" points. */
+  dashboardUrl?: string;
+}
+
+export function renderEmailHtml(digest: Digest, opts: EmailOptions = {}): string {
   const metrics = digest.metrics
     .map((m) => metricCell(m.label, m.value, m.deltaPct))
     .join("");
@@ -98,11 +106,13 @@ export function renderEmailHtml(digest: Digest): string {
 
         <tr><td style="padding:22px 24px 24px;">
           <div style="border-top:1px solid ${LINE};padding-top:14px;font-size:12px;color:${SOFT};line-height:1.5;">
-            You are getting this because something moved on ${escapeHtml(digest.siteId)}.
-            Quiet days do not send.
-            <!-- CAN-SPAM: a commercial send needs a working unsubscribe link and a
-                 postal address here before this goes to a real customer. -->
-            <br />Unsubscribe · SmallBiz Analytics
+            You're getting this because something moved on your site. Quiet days don't send.
+            ${opts.dashboardUrl ? `<a href="${escapeHtml(opts.dashboardUrl)}" style="color:${SOFT};">Open your dashboard</a> · ` : ""}${
+              opts.unsubscribeUrl
+                ? `<a href="${escapeHtml(opts.unsubscribeUrl)}" style="color:${SOFT};">Unsubscribe</a>`
+                : "Unsubscribe"
+            }
+            <br />${escapeHtml(BRAND.legalName)} · ${escapeHtml(BRAND.postalAddress)}
           </div>
         </td></tr>
       </table>
@@ -110,4 +120,18 @@ export function renderEmailHtml(digest: Digest): string {
   </table>
 </body>
 </html>`;
+}
+
+/** The plain-text footer, matching the HTML one. */
+export function emailTextFooter(opts: EmailOptions = {}): string {
+  return [
+    "",
+    "--",
+    "You're getting this because something moved on your site. Quiet days don't send.",
+    opts.dashboardUrl ? `Your dashboard: ${opts.dashboardUrl}` : "",
+    opts.unsubscribeUrl ? `Unsubscribe: ${opts.unsubscribeUrl}` : "",
+    `${BRAND.legalName}, ${BRAND.postalAddress}`,
+  ]
+    .filter((l, i) => l !== "" || i === 0)
+    .join("\n");
 }

@@ -8,6 +8,7 @@
 //
 // Nothing in either identifies a person. See CLAUDE.md -> "No raw event storage".
 import { emptySketch, sketchAdd, sketchCount } from "./hll";
+import { MAX_SOURCES_PER_DAY, normalizeSource } from "./sources";
 
 /** Per-page aggregates for one site, one day, as read by the rest of the system. */
 export interface PageCounters {
@@ -29,6 +30,8 @@ export interface DayCounters {
   conversions: number;
   conversionTimeTotalSec: number;
   conversionSamples: number;
+  /** Visits that arrived from each source ("Google", "Direct", "instagram.com"…). Counts only. */
+  sources?: Record<string, number>;
 }
 
 /** Working state for a day still being written to. */
@@ -50,6 +53,7 @@ export interface DayState {
   conversions: number;
   conversionTimeTotalSec: number;
   conversionSamples: number;
+  sources: Record<string, number>;
 }
 
 export function newDayState(siteId: string, date: string): DayState {
@@ -61,6 +65,7 @@ export function newDayState(siteId: string, date: string): DayState {
     conversions: 0,
     conversionTimeTotalSec: 0,
     conversionSamples: 0,
+    sources: {},
   };
 }
 
@@ -85,7 +90,7 @@ function pageOf(state: DayState, path: string): PageState {
 
 /** Events the tracking snippet may send. Deliberately tiny — see public/track.js. */
 export type RawEvent =
-  | { type: "pageview"; path: string }
+  | { type: "pageview"; path: string; source?: string }
   | { type: "click"; path: string; element: string }
   | { type: "engagement"; path: string; seconds: number }
   | { type: "convert"; path: string; seconds: number };
@@ -109,10 +114,17 @@ export function applyEvent(state: DayState, event: RawEvent, visitor: string): v
   const page = pageOf(state, event.path);
 
   switch (event.type) {
-    case "pageview":
+    case "pageview": {
       page.views += 1;
       sketchAdd(page.sessions, visitor);
+      // Only a visit's first page carries a source (see public/track.js).
+      const label = event.source ? normalizeSource(event.source) : null;
+      if (label) {
+        const key = label in state.sources || Object.keys(state.sources).length < MAX_SOURCES_PER_DAY ? label : "Other";
+        state.sources[key] = (state.sources[key] ?? 0) + 1;
+      }
       break;
+    }
 
     case "click":
       // `element` is an author-supplied data-track label, never scraped from the
@@ -158,5 +170,6 @@ export function materialize(state: DayState): DayCounters {
     conversions: state.conversions,
     conversionTimeTotalSec: state.conversionTimeTotalSec,
     conversionSamples: state.conversionSamples,
+    sources: { ...state.sources },
   };
 }

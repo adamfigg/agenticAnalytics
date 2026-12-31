@@ -27,6 +27,15 @@ export async function runDaily(parseInput: ParseInput): Promise<Digest> {
  * ../ingest/to_site_data.ts. Neither can influence anything below this line.
  */
 export async function runDailyFromSiteData(data: SiteData): Promise<Digest> {
+  const digest = analyzeDay(data);
+  return finishDigest(digest);
+}
+
+/**
+ * Steps 1 and 2 only: every finding and the gate's verdict, with no model call.
+ * The dashboard renders this directly, so looking at your numbers is free.
+ */
+export function analyzeDay(data: SiteData): Digest {
   // Step 1 — deterministic analysis (no model calls)
   const step1: Step1Bundle = {
     stats: analyzeStats(data),               // 1.1
@@ -37,8 +46,10 @@ export async function runDailyFromSiteData(data: SiteData): Promise<Digest> {
   };
 
   // Step 2 — compose digest + suppression gate
-  const digest = compose({ siteId: data.siteId, period: data.period, step1 }); // 2.1
+  return compose({ siteId: data.siteId, period: data.period, step1 }); // 2.1
+}
 
+async function finishDigest(digest: Digest): Promise<Digest> {
   // Gate: nothing moved? Never reach the model. Queue for the weekly instead.
   if (!digest.shouldSend) {
     if (!forceSend()) {
